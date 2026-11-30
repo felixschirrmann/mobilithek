@@ -25,12 +25,12 @@ db/3_gold/     Auswertungen, ein Ordner je Tabelle
 ```
 
 ```
- dyn-Abos ──► status_events ──► status_intervalle ──► ladevorgaenge ──► tag_ladepunkt / monat_ladepunkt
+ dyn-Abos ──► status_events ──► fct_status_intervall ──► fct_ladevorgang ──► agg_tag_ladepunkt / agg_monat_ladepunkt
           └─► preise (quelle=dyn)                                              ▲
  stat-Abos ─► dim_standort ─┐                                                   │
-          ├─► dim_station  ─┼── point_id (UUID, je Betreiber) ── ladepunkt_master (EVSE-ID, ohne Dubletten)
+          ├─► dim_station  ─┼── point_id (UUID, je Betreiber) ── dim_ladepunkt (EVSE-ID, ohne Dubletten)
           ├─► dim_ladepunkt ┘                                                   │
-          └─► preise (quelle=stat)                               bestand_monat, preis_monat
+          └─► preise (quelle=stat)                               agg_bestand_monat, agg_preis_monat
  polls.csv ─► abrufe ──────────────────────────────────────────── Datenabdeckung / Lücken
 ```
 
@@ -46,7 +46,7 @@ db/3_gold/     Auswertungen, ein Ordner je Tabelle
 | 6 | Preise vielfältig: pro kWh, pro Minute (oft erst **ab Minute X** = Blockiergebühr), Grundpreis, Pauschale, Preisdeckel ✅ | Tabelle `preise` mit `from_minute`, `to_minute`, `price_cap` |
 | 7 | Preise stehen beim Ladepunkt (33), bei der Säule (7) oder als Verweis auf einen Tarif (6) ✅ | Parser löst alle drei Varianten auf einen Ladepunkt auf |
 | 8 | Adresse/Koordinaten an verschiedenen Stellen: Standort oder Säule, mit/ohne `FacilityLocation`, `coordinatesForDisplay` oder `pointByCoordinates` ✅ | Parser prüft alle Pfade; Säule überschreibt Standort |
-| 9 | EVSE-ID bei 37 von 43 Betreibern ✅; 146.447 verschiedene EVSE-IDs, davon **1.889 (1 %) in mehreren Angeboten** (v. a. Eco-Movement + vaylens) | `ladepunkt_master` führt Dubletten zusammen; Ladepunkte ohne EVSE-ID bleiben je Betreiber eindeutig |
+| 9 | EVSE-ID bei 37 von 43 Betreibern ✅; 146.447 verschiedene EVSE-IDs, davon **1.889 (1 %) in mehreren Angeboten** (v. a. Eco-Movement + vaylens) | `dim_ladepunkt` führt Dubletten zusammen; Ladepunkte ohne EVSE-ID bleiben je Betreiber eindeutig |
 | 10 | Zahlen und Wahrheitswerte kommen teils als Text (`"150000"`, `"True"`) ✅ | beim Parsen typisieren |
 | 11 | Stammdaten ändern sich etwa täglich (Last-Modified 27.–29.11.) ✅ | Verlauf speichern (siehe 4.2) |
 
@@ -175,7 +175,7 @@ Verschwindet ein Objekt aus dem Vollbestand, wird `gueltig_bis` gesetzt (= abgeb
 Ansichten `*_aktuell` zeigen den neuesten Stand; Abfrage „Stand am Tag X“ über `gueltig_von <= X < gueltig_bis`.
 Umfang: ca. 200.000 Zeilen einmalig, danach nur Änderungen. Rohdaten bleiben in 1_bronze vollständig erhalten.
 
-### 4.3 Dubletten (`ladepunkt_master` in 3_gold)
+### 4.3 Dubletten (`dim_ladepunkt` in 3_gold)
 ✅ entschieden. Gleiche EVSE-ID in mehreren Angeboten → eine Zeile. Vorrang hat das Angebot des Betreibers selbst vor Sammelanbietern
 (Eco-Movement, eRound, chargecloud, vaylens, e-clearing.net, Road Public Network). Die Kennzeichnung „Sammelanbieter“ steht
 in `config.toml` (`aggregator = true`). Ladepunkte ohne EVSE-ID bleiben je Betreiber eigenständig.
@@ -193,7 +193,7 @@ typisch Stecker rein → occupied → charging → occupied → available); jede
 
 ### 4.5 Abostart, Abruflücken, Datenabdeckung ✅
 - **Abostart** je Betreiber = erster Abruf mit Daten (HTTP 200) seines dyn-Abos (`polls*.csv`). Einmal
-  festgestellt, bleibt er in `3_gold/abos.parquet` (auch wenn `polls.csv` später rotiert wird). Bezugspunkt ist
+  festgestellt, bleibt er in `3_gold/dim_abo.parquet` (auch wenn `polls.csv` später rotiert wird). Bezugspunkt ist
   das jeweilige Abo, kein festes Datum (wichtig für später freigeschaltete Abos).
 - Die erste Meldung je Ladepunkt ist ein Anfangszustand („Status X seit …“), kein Verlauf. Statuszeiten
   (Auslastung) zählen erst **ab Abostart**.
@@ -218,7 +218,7 @@ Nach Höchstleistung `max_power_kw`, in jeder gold-Tabelle mit Ladepunkten als S
 AC/DC steht zusätzlich in `current_type`.
 
 ### 4.7 Preise in 3_gold ✅
-- Maßgeblich ist der Preis, der **zu Beginn** des Ladevorgangs galt (inkl. Tageszeit). `preis_monat` nimmt den
+- Maßgeblich ist der Preis, der **zu Beginn** des Ladevorgangs galt (inkl. Tageszeit). `agg_preis_monat` nimmt den
   Preis zum Stichtag (Monatsende bzw. Stand) um 12 Uhr Ortszeit.
 - dyn-Preis vor stat-Preis; gibt es zum Zeitpunkt noch keinen, gilt der erste bekannte.
 - Mehrere passende Zeilen (z. B. je Zahlungsmittel) → günstigste.
@@ -244,7 +244,7 @@ Zwei verschiedene Dinge, in 3_gold getrennt benannt:
 
 Die Betreiberdaten stammen aus den **Stammdaten**. Die dyn-Daten enthalten keinen Betreiber je Ladepunkt, nur einen
 Absender je Paket (`operator_bna`, bei Sammelanbietern der Dienstleister selbst). Jede Angebotszeile erhält den
-Betreiber ihres realen Ladepunkts (Stammquelle in `ladepunkt_master`), damit Dubletten bei Sammelanbietern
+Betreiber ihres realen Ladepunkts (Stammquelle in `dim_ladepunkt`), damit Dubletten bei Sammelanbietern
 nicht einem anderen Betreiber zugerechnet werden.
 
 **`betreiber_id`**, erste passende Regel (`betreiber_id_herkunft` im Master):
@@ -269,7 +269,7 @@ Korrekturen Stand 30.11.2026: Volkswagen Group Charging (`DE*GCE`, meldet je Lad
 über 4.000 Varianten), ALDI (Ortsangabe im Namen), Ladenetz (meldet nur den Verbundnamen → `Ladenetz (DE*ESB)`
 usw.), enercity (3 Schreibweisen). Ergebnis: 1.714 Betreiber statt 5.813 gemeldeter Namen. Die vielen kleinen
 Betreiber (Hotels, Autohäuser, Firmenparkplätze) sind echt. Weitere Korrekturen bei Bedarf in der CSV ergänzen;
-`betreiber.parquet` zeigt je Name die Varianten (`namen_varianten`, `namen_beispiele`).
+`dim_betreiber` zeigt je Name die Varianten (`namen_varianten`, `namen_beispiele`).
 
 ---
 
@@ -287,7 +287,8 @@ Betreiber (Hotels, Autohäuser, Firmenparkplätze) sind echt. Weitere Korrekture
 | 8 | Preise | ✅ Preis zum Beginn, Blockiergebühr getrennt (4.7) |
 | 9 | Wo rechnen | ✅ auf der VM im Parser-Dienst; je Lauf die letzten 3 Tage, ältere bleiben stehen |
 | 10 | Ladepunkt-Kategorien | ✅ fünf Leistungsklassen in jeder Tabelle (4.6) |
-| 11 | Betreiber | ✅ `quelle` (Mobilithek-Angebot) getrennt von `betreiber_id`/`betreiber_name` (tatsächlicher Betreiber), in jeder Tabelle; Tabelle `betreiber` als Nachschlagewerk (4.9) |
+| 11 | Betreiber | ✅ `quelle` (Mobilithek-Angebot) getrennt von `betreiber_id`/`betreiber_name` (tatsächlicher Betreiber), in jeder Tabelle; Tabelle `dim_betreiber` als Nachschlagewerk (4.9) |
+| 12 | Tabellennamen 3_gold | ✅ Vorsatz nach Art: `dim_` Stammdaten, `fct_` Ereignisse, `agg_` Verdichtungen, `map_` Verknüpfungen (Abschnitt 6) |
 
 ---
 
@@ -300,27 +301,34 @@ Alle Ladepunkt-Tabellen haben `quelle`, `betreiber_id`, `betreiber_name` (4.9) u
 Tabellen je Ladepunkt zusätzlich `master_id` und `ist_statusquelle`. Für Auswertungen ohne Dubletten:
 `WHERE ist_statusquelle`. Bis 30.11.2026 hieß `quelle` in 3_gold `betreiber` (Umstellung per `--rebuild`).
 
+Tabellennamen (seit 30.11.2026): **`dim_`** = Stammdaten (wer/was/wo), **`fct_`** = Ereignisse (was passiert ist),
+**`agg_`** = Verdichtungen (zusammengezählt), **`map_`** = Verknüpfungen. Frühere Namen: `abos`, `abruf_luecken`,
+`ladepunkt_master`, `ladepunkt_zuordnung`, `betreiber`, `status_intervalle`, `ladevorgaenge`, `tag_ladepunkt`,
+`monat_ladepunkt`, `bestand_monat`, `preis_monat`; `build_gold.py` löscht sie nach dem ersten Lauf mit den neuen Namen.
+Achtung: `dim_ladepunkt` gibt es in beiden Schichten – in 2_silver mit Verlauf je Angebot, in 3_gold ein Eintrag
+je realem Ladepunkt ohne Dubletten.
+
 | Tabelle | Ablage | Inhalt |
 |---|---|---|
-| `abos` | `abos.parquet` | Quelle, Abostart, Sammelanbieter ja/nein, dyn-Abo ja/nein |
-| `abruf_luecken` | `abruf_luecken.parquet` | Quelle, von, bis, Dauer (nur > 60 min) |
-| `ladepunkt_master` | `ladepunkt_master.parquet` | ein Eintrag je realem Ladepunkt (`master_id` = EVSE-ID ohne `*`, sonst `quelle:point_id`): Stammdaten der Stammquelle, Betreiber mit `betreiber_id_herkunft` und `betreiber_name_quelle`, gemeldete `operator_id`/`operator_name`, Kreis, Bundesland, `geo_quelle`, Statusquelle (`status_quelle`, `status_point_id`), Anzahl/Liste der Quellen, `aktiv`, `erstmals`, `entfernt` |
-| `ladepunkt_zuordnung` | `ladepunkt_zuordnung.parquet` | jede (quelle, point_id) → `master_id`, Betreiber, `ist_stammquelle`, `ist_statusquelle` (Betreiber mit dyn-Daten vor Sammelanbieter) |
-| `betreiber` | `betreiber.parquet` | je `betreiber_name`: Herkunft des Namens, Ladepunkte (aktiv/gesamt), Betreiber-IDs, Quellen, Anzahl gemeldeter Namensvarianten und die 5 häufigsten |
-| `status_intervalle` | `status_intervalle/datum=…/` | je Ladepunkt und Tag: Status, Kategorie, `seit` (echte Meldung), `von`/`bis` (an Mitternacht und Abostart geschnitten), `dauer_s`, `luecke_s`, `offen`, `letztes` |
-| `ladevorgaenge` | `ladevorgaenge/datum=…/` | Beginn, Ende, `dauer_min`, `laeuft`, `beginn_vor_abostart`, `charging_s`/`occupied_s`, `n_ueberbrueckt`, `plausibel`, `grund`, Preise zum Beginn (4.7); Datum = Tag des Beginns (frühestens Abostart) |
-| `tag_ladepunkt` | `tag_ladepunkt/datum=…/` | Anzahl (un)plausible Ladevorgänge, mittlere/mediane Dauer, Ladezeit h, `auslastung_pct` (belegt / (frei + belegt)), `ladend_pct`, Ausfall- und unbekannt-Stunden, `abdeckung_pct`, Sekunden je Kategorie, `tag_abgeschlossen` |
-| `monat_ladepunkt` | `monat_ladepunkt/monat=…/` | wie Tag, je Monat summiert; Dauer-Mittel/Median aus den Ladevorgängen des Monats |
-| `bestand_monat` | `bestand_monat.parquet` | je Monat (Stichtag Monatsende bzw. Stand), Quelle, Betreiber (ID + Name), Bundesland, Kategorie: Ladepunkte, AC, DC, Leistung kW, Typ 2 / CCS / CHAdeMO / Schuko, Zu- und Abgänge (erster Monat einer Quelle = Ausgangsbestand, ohne Zugänge) |
-| `preis_monat` | `preis_monat.parquet` | je Monat, Quelle, Betreiber (ID + Name), Kategorie: Ladepunkte, mit Preis, kWh-Preis Median/Min/Max, Anteil und Median Minutenpreis, Anteil/Median/ab-Minute Blockiergebühr, Grundpreis, Anteil tageszeitabhängig, Preisänderungen, Änderung kWh-Median zum Vormonat |
+| `dim_abo` | `dim_abo.parquet` | Quelle, Abostart, Sammelanbieter ja/nein, dyn-Abo ja/nein |
+| `fct_abruf_luecke` | `fct_abruf_luecke.parquet` | Quelle, von, bis, Dauer (nur > 60 min) |
+| `dim_ladepunkt` | `dim_ladepunkt.parquet` | ein Eintrag je realem Ladepunkt (`master_id` = EVSE-ID ohne `*`, sonst `quelle:point_id`): Stammdaten der Stammquelle, Betreiber mit `betreiber_id_herkunft` und `betreiber_name_quelle`, gemeldete `operator_id`/`operator_name`, Kreis, Bundesland, `geo_quelle`, Statusquelle (`status_quelle`, `status_point_id`), Anzahl/Liste der Quellen, `aktiv`, `erstmals`, `entfernt` |
+| `map_ladepunkt_zuordnung` | `map_ladepunkt_zuordnung.parquet` | jede (quelle, point_id) → `master_id`, Betreiber, `ist_stammquelle`, `ist_statusquelle` (Betreiber mit dyn-Daten vor Sammelanbieter) |
+| `dim_betreiber` | `dim_betreiber.parquet` | je `betreiber_name`: Herkunft des Namens, Ladepunkte (aktiv/gesamt), Betreiber-IDs, Quellen, Anzahl gemeldeter Namensvarianten und die 5 häufigsten |
+| `fct_status_intervall` | `fct_status_intervall/datum=…/` | je Ladepunkt und Tag: Status, Kategorie, `seit` (echte Meldung), `von`/`bis` (an Mitternacht und Abostart geschnitten), `dauer_s`, `luecke_s`, `offen`, `letztes` |
+| `fct_ladevorgang` | `fct_ladevorgang/datum=…/` | Beginn, Ende, `dauer_min`, `laeuft`, `beginn_vor_abostart`, `charging_s`/`occupied_s`, `n_ueberbrueckt`, `plausibel`, `grund`, Preise zum Beginn (4.7); Datum = Tag des Beginns (frühestens Abostart) |
+| `agg_tag_ladepunkt` | `agg_tag_ladepunkt/datum=…/` | Anzahl (un)plausible Ladevorgänge, mittlere/mediane Dauer, Ladezeit h, `auslastung_pct` (belegt / (frei + belegt)), `ladend_pct`, Ausfall- und unbekannt-Stunden, `abdeckung_pct`, Sekunden je Kategorie, `tag_abgeschlossen` |
+| `agg_monat_ladepunkt` | `agg_monat_ladepunkt/monat=…/` | wie Tag, je Monat summiert; Dauer-Mittel/Median aus den Ladevorgängen des Monats |
+| `agg_bestand_monat` | `agg_bestand_monat.parquet` | je Monat (Stichtag Monatsende bzw. Stand), Quelle, Betreiber (ID + Name), Bundesland, Kategorie: Ladepunkte, AC, DC, Leistung kW, Typ 2 / CCS / CHAdeMO / Schuko, Zu- und Abgänge (erster Monat einer Quelle = Ausgangsbestand, ohne Zugänge) |
+| `agg_preis_monat` | `agg_preis_monat.parquet` | je Monat, Quelle, Betreiber (ID + Name), Kategorie: Ladepunkte, mit Preis, kWh-Preis Median/Min/Max, Anteil und Median Minutenpreis, Anteil/Median/ab-Minute Blockiergebühr, Grundpreis, Anteil tageszeitabhängig, Preisänderungen, Änderung kWh-Median zum Vormonat |
 
 Zwischenspeicher: `3_gold/_state/` (Verzeichnis der Silver-Dateien, Geozuordnung je Koordinate).
 
 Beispiel (DuckDB):
 ```sql
 SELECT ladepunkt_kategorie, count(*) vorgaenge, median(dauer_min) median_min
-FROM 'db/3_gold/ladevorgaenge/*/*.parquet' WHERE plausibel AND ist_statusquelle GROUP BY 1;
+FROM 'db/3_gold/fct_ladevorgang/*/*.parquet' WHERE plausibel AND ist_statusquelle GROUP BY 1;
 
 SELECT betreiber_name, sum(ladepunkte) ladepunkte
-FROM 'db/3_gold/bestand_monat.parquet' WHERE monat = '2026-11' GROUP BY 1 ORDER BY 2 DESC LIMIT 20;
+FROM 'db/3_gold/agg_bestand_monat.parquet' WHERE monat = '2026-11' GROUP BY 1 ORDER BY 2 DESC LIMIT 20;
 ```

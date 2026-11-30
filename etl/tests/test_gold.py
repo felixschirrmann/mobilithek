@@ -164,10 +164,10 @@ def run_all():
         make_fixture(root)
         gold = root / "gold"
         build(root, gold)
-        lv = {r["point_id"]: r for r in rows(gold, "ladevorgaenge/*/*.parquet")}
+        lv = {r["point_id"]: r for r in rows(gold, "fct_ladevorgang/*/*.parquet")}
 
         # Überbrückung: A lädt 14:00-14:45 mit 30-s-Unterbrechung -> ein Vorgang
-        a = [r for r in rows(gold, "ladevorgaenge/*/*.parquet", "point_id = 'A'", "beginn")]
+        a = [r for r in rows(gold, "fct_ladevorgang/*/*.parquet", "point_id = 'A'", "beginn")]
         assert len(a) == 2 and a[0]["dauer_min"] == 45 and a[0]["n_ueberbrueckt"] == 1 and a[0]["plausibel"]
         assert a[1]["laeuft"] and a[1]["grund"] == "laeuft"  # 30.11. 9:59, noch offen
         # Preis zum Beginn, Blockiergebühr getrennt
@@ -187,19 +187,19 @@ def run_all():
 
         e = lv["E"]
         assert e["dauer_min"] == 60 and str(e["datum"]) == "2026-11-29" and e["plausibel"]
-        e_iv = rows(gold, "status_intervalle/*/*.parquet", "point_id = 'E' AND status = 'charging'", "von")
+        e_iv = rows(gold, "fct_status_intervall/*/*.parquet", "point_id = 'E' AND status = 'charging'", "von")
         assert len(e_iv) == 2 and e_iv[0]["bis"] == e_iv[1]["von"] == U(29, 23).replace(tzinfo=None)  # an Mitternacht geteilt
         print("ok   über Mitternacht")
 
         assert lv["G"]["grund"] == "luecke" and lv["G"]["luecke_s"] > 0
-        lu = rows(gold, "abruf_luecken.parquet", order="von")
+        lu = rows(gold, "fct_abruf_luecke.parquet", order="von")
         assert len(lu) == 1 and lu[0]["quelle"] == "gap"
         print("ok   Abruflücke")
 
         # Dubletten: eine Zeile je EVSE-ID, Betreiber vor Sammelanbieter, Statusquelle = Betreiber
-        m = rows(gold, "ladepunkt_master.parquet", order="master_id")
+        m = rows(gold, "dim_ladepunkt.parquet", order="master_id")
         assert len(m) == 6 and next(r for r in m if r["master_id"] == "DEOPRE1")["quelle"] == "op"
-        z = {r["point_id"]: r for r in rows(gold, "ladepunkt_zuordnung.parquet")}
+        z = {r["point_id"]: r for r in rows(gold, "map_ladepunkt_zuordnung.parquet")}
         assert z["A"]["ist_statusquelle"] and not z["A2"]["ist_statusquelle"] and z["A2"]["master_id"] == "DEOPRE1"
         assert lv["A2"]["ist_statusquelle"] is False and a[0]["ist_statusquelle"]
         assert all(r["bundesland"] == "Berlin" and r["kreis_id"] == "DE300" for r in m)
@@ -209,9 +209,9 @@ def run_all():
         assert kat == {"A": "Normalladepunkt (bis 22 kW)", "B": "HPC 150-299 kW", "C": "HPC ab 350 kW",
                        "D": "Schnellladepunkt (über 22 bis 149 kW)", "E": "HPC 300-349 kW",
                        "G": "Normalladepunkt (bis 22 kW)"}
-        for t in ("ladevorgaenge/*/*.parquet", "status_intervalle/*/*.parquet", "tag_ladepunkt/*/*.parquet",
-                  "monat_ladepunkt/*/*.parquet", "bestand_monat.parquet", "preis_monat.parquet",
-                  "ladepunkt_zuordnung.parquet"):
+        for t in ("fct_ladevorgang/*/*.parquet", "fct_status_intervall/*/*.parquet", "agg_tag_ladepunkt/*/*.parquet",
+                  "agg_monat_ladepunkt/*/*.parquet", "agg_bestand_monat.parquet", "agg_preis_monat.parquet",
+                  "map_ladepunkt_zuordnung.parquet"):
             assert all(r["ladepunkt_kategorie"] for r in rows(gold, t, order="1")), t
         print("ok   Ladepunkt-Kategorie in allen Tabellen")
 
@@ -221,41 +221,41 @@ def run_all():
         assert bt["A"] == ("DE*OPR", "Operator  GmbH".replace("  ", " ")) and bt["G"] == ("DE*GAP", "Gap (DE*GAP)")
         assert next(r for r in m if r["point_id"] == "G")["betreiber_name_quelle"] == "korrektur"
         assert z["A2"]["betreiber_name"] == "Operator GmbH" and lv["A2"]["betreiber_name"] == "Operator GmbH"
-        for t in ("ladevorgaenge/*/*.parquet", "status_intervalle/*/*.parquet", "tag_ladepunkt/*/*.parquet",
-                  "monat_ladepunkt/*/*.parquet", "bestand_monat.parquet", "preis_monat.parquet"):
+        for t in ("fct_ladevorgang/*/*.parquet", "fct_status_intervall/*/*.parquet", "agg_tag_ladepunkt/*/*.parquet",
+                  "agg_monat_ladepunkt/*/*.parquet", "agg_bestand_monat.parquet", "agg_preis_monat.parquet"):
             assert all(r["betreiber_id"] and r["betreiber_name"] and r["quelle"] for r in rows(gold, t, order="1")), t
-        bs = {r["betreiber_name"]: r for r in rows(gold, "betreiber.parquet", order="1")}
+        bs = {r["betreiber_name"]: r for r in rows(gold, "dim_betreiber.parquet", order="1")}
         assert bs["Operator GmbH"]["ladepunkte_aktiv"] == 5 and bs["Gap (DE*GAP)"]["betreiber_ids"] == "DE*GAP"
         print("ok   Betreiber in allen Tabellen, Korrekturregel")
 
         # Tageswerte: A am 29.11. (ab 13:22 Ortszeit erfasst): 1 Vorgang; Abdeckung < 100 %, 30.11. offen
-        t = {(str(r["datum"]), r["point_id"]): r for r in rows(gold, "tag_ladepunkt/*/*.parquet")}
+        t = {(str(r["datum"]), r["point_id"]): r for r in rows(gold, "agg_tag_ladepunkt/*/*.parquet")}
         ta = t[("2026-11-29", "A")]
         assert ta["n_ladevorgaenge"] == 1 and ta["tag_abgeschlossen"] and 40 < ta["abdeckung_pct"] < 45
         assert not t[("2026-11-30", "A")]["tag_abgeschlossen"] and t[("2026-11-30", "A")]["abdeckung_pct"] == 100
-        mo = {r["point_id"]: r for r in rows(gold, "monat_ladepunkt/*/*.parquet")}
+        mo = {r["point_id"]: r for r in rows(gold, "agg_monat_ladepunkt/*/*.parquet")}
         assert mo["A"]["n_ladevorgaenge"] == 1 and mo["E"]["n_ladevorgaenge"] == 1
         print("ok   Tag- und Monatswerte")
 
-        b = rows(gold, "bestand_monat.parquet", order="ladepunkt_kategorie")
+        b = rows(gold, "agg_bestand_monat.parquet", order="ladepunkt_kategorie")
         assert sum(r["ladepunkte"] for r in b) == 6 and sum(r["dc"] for r in b) == 4
-        p = {(r["quelle"], r["ladepunkt_kategorie"]): r for r in rows(gold, "preis_monat.parquet", order="1")}
+        p = {(r["quelle"], r["ladepunkt_kategorie"]): r for r in rows(gold, "agg_preis_monat.parquet", order="1")}
         assert p[("op", "Normalladepunkt (bis 22 kW)")]["kwh_median"] == 0.59
         assert p[("op", "HPC 150-299 kW")]["kwh_median"] == 0.40  # Stichtag 12 Uhr -> Tagpreis
         print("ok   bestand_monat, preis_monat")
 
         # Laufender Betrieb (nur letzte Tage) liefert dasselbe wie der Neuaufbau
-        key = {"ladevorgaenge": "quelle, point_id, beginn", "status_intervalle": "quelle, point_id, von",
-               "tag_ladepunkt": "quelle, point_id, datum"}
+        key = {"fct_ladevorgang": "quelle, point_id, beginn", "fct_status_intervall": "quelle, point_id, von",
+               "agg_tag_ladepunkt": "quelle, point_id, datum"}
         snap = {t: rows(gold, f"{t}/*/*.parquet", order=o) for t, o in key.items()}
         build(root, gold, rebuild=False, tage=1)
         build(root, gold, rebuild=False, tage=3)
         for t, before in snap.items():
             now = rows(gold, f"{t}/*/*.parquet", order=key[t])
             assert now == before, (t, [(x, y) for x, y in zip(before, now) if x != y][:2], len(before), len(now))
-        shutil.rmtree(gold / "ladevorgaenge" / "datum=2026-11-30")  # fehlender Tag wird nachgerechnet
+        shutil.rmtree(gold / "fct_ladevorgang" / "datum=2026-11-30")  # fehlender Tag wird nachgerechnet
         build(root, gold, rebuild=False, tage=1)
-        assert rows(gold, "ladevorgaenge/*/*.parquet", order=key["ladevorgaenge"]) == snap["ladevorgaenge"]
+        assert rows(gold, "fct_ladevorgang/*/*.parquet", order=key["fct_ladevorgang"]) == snap["fct_ladevorgang"]
         print("ok   inkrementell = Neuaufbau")
 
 

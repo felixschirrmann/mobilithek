@@ -10,15 +10,17 @@ reicht bis dahin, Zeiträume danach sind offen.
 Spalten: `quelle` = Mobilithek-Angebot (in Silver `betreiber`), `betreiber_id` / `betreiber_name` = tatsächlicher
 Betreiber (db/SCHEMA.md 4.9). Intern heißt das Angebot weiter `betreiber`; umbenannt wird beim Schreiben.
 
+Tabellennamen: dim_ = Stammdaten, fct_ = Ereignisse, agg_ = Verdichtungen, map_ = Verknüpfungen.
+
 Ablauf
-  1. abos, abruf_luecken      erster Abruf je dyn-Abo (Abostart), Abruflücken > 60 min (polls*.csv)
-  2. ladepunkt_master         ein Eintrag je realem Ladepunkt (EVSE-ID), Kreis/Bundesland aus Koordinaten, Betreiber
-     ladepunkt_zuordnung      jede (quelle, point_id) -> master_id, Stamm- und Statusquelle
-     betreiber                ein Eintrag je Betreibername (IDs, Ladepunkte, Namensvarianten)
-  3. status_intervalle        Status je Ladepunkt von-bis, an Mitternacht geteilt; Partition = Tag
-  4. ladevorgaenge            zusammenhängende Folge charging/occupied (Unterbrechungen < 2 min überbrückt)
-  5. tag_ladepunkt, monat_ladepunkt
-  6. bestand_monat, preis_monat
+  1. dim_abo, fct_abruf_luecke    erster Abruf je dyn-Abo (Abostart), Abruflücken > 60 min (polls*.csv)
+  2. dim_ladepunkt                ein Eintrag je realem Ladepunkt (EVSE-ID), Kreis/Bundesland aus Koordinaten, Betreiber
+     map_ladepunkt_zuordnung      jede (quelle, point_id) -> master_id, Stamm- und Statusquelle
+     dim_betreiber                ein Eintrag je Betreibername (IDs, Ladepunkte, Namensvarianten)
+  3. fct_status_intervall         Status je Ladepunkt von-bis, an Mitternacht geteilt; Partition = Tag
+  4. fct_ladevorgang              zusammenhängende Folge charging/occupied (Unterbrechungen < 2 min überbrückt)
+  5. agg_tag_ladepunkt, agg_monat_ladepunkt
+  6. agg_bestand_monat, agg_preis_monat
 
 Neu gerechnet werden die letzten 3 Tage (Betreiber melden teils Stunden zu spät); ältere Tage bleiben stehen.
 Fehlt ein Tag (z. B. VM aus), wird ab dem ersten fehlenden Tag gerechnet.
@@ -42,6 +44,10 @@ BASE = Path(__file__).resolve().parents[2]
 REF = BASE / "etl" / "ref"
 CONFIG = BASE / "config" / "config.toml"
 KORREKTUR = REF / "betreiber_korrektur.csv"
+# Tabellennamen bis 30.11.2026; werden nach einem erfolgreichen Lauf gelöscht
+ALTE_NAMEN = ("abos.parquet", "abruf_luecken.parquet", "ladepunkt_master.parquet", "ladepunkt_zuordnung.parquet",
+              "betreiber.parquet", "bestand_monat.parquet", "preis_monat.parquet", "status_intervalle",
+              "ladevorgaenge", "tag_ladepunkt", "monat_ladepunkt")
 
 TZ = "Europe/Berlin"
 TAGE = 3                  # so viele Tage werden je Lauf neu gerechnet
@@ -160,10 +166,11 @@ class Gold:
             self.q("CREATE OR REPLACE TEMP TABLE polls AS " + " UNION ALL ".join(parts))
         else:
             self.q("CREATE OR REPLACE TEMP TABLE polls (ts_utc TIMESTAMPTZ, name VARCHAR, http INTEGER)")
-        old = self.gold / "abos.parquet"
-        if old.exists():  # Spalte hieß bis 30.11.2026 "betreiber", seitdem "quelle"
-            col = "quelle" if "quelle" in pq.ParquetFile(old).schema_arrow.names else "betreiber"
-            prev = f"SELECT {col} betreiber, abostart FROM '{old.as_posix()}'"
+        old = self.gold / "dim_abo.parquet"
+        alt = old if old.exists() else self.gold / "abos.parquet"  # Name bis 30.11.2026
+        if alt.exists():  # Spalte hieß bis 30.11.2026 "betreiber", seitdem "quelle"
+            col = "quelle" if "quelle" in pq.ParquetFile(alt).schema_arrow.names else "betreiber"
+            prev = f"SELECT {col} betreiber, abostart FROM '{alt.as_posix()}'"
         else:
             prev = "SELECT NULL::VARCHAR betreiber, NULL::TIMESTAMPTZ abostart WHERE false"
         # Abostart = erster Abruf mit Daten; einmal festgestellt, bleibt er (polls.csv wird später rotiert)
@@ -181,7 +188,7 @@ class Gold:
                        FROM ok)
             SELECT betreiber, von, bis, round(epoch(bis - von) / 60, 1) dauer_min FROM g WHERE epoch(bis - von) > {LUECKE_S}""")
         n = self.write("SELECT * RENAME (betreiber AS quelle) FROM luecken ORDER BY quelle, von",
-                       self.gold / "abruf_luecken.parquet")
+                       self.gold / "fct_abruf_luecke.parquet")
         self.log(f"abos: {self.q('SELECT count(*) FROM abos WHERE abostart IS NOT NULL').fetchone()[0]} mit Abostart, "
                  f"{n} Abruflücken > {LUECKE_S // 60} min")
 
@@ -241,9 +248,9 @@ class Gold:
             FROM zuordnung z JOIN master ma USING (master_id)""")
         n_z = self.write("""SELECT z.* RENAME (betreiber AS quelle), b.betreiber_id, b.betreiber_name
                             FROM zuordnung z JOIN bz b USING (betreiber, point_id) ORDER BY z.master_id, quelle""",
-                         self.gold / "ladepunkt_zuordnung.parquet")
+                         self.gold / "map_ladepunkt_zuordnung.parquet")
         n = self.write("SELECT * RENAME (betreiber AS quelle, status_betreiber AS status_quelle) FROM master ORDER BY master_id",
-                       self.gold / "ladepunkt_master.parquet")
+                       self.gold / "dim_ladepunkt.parquet")
         n_b = self.write("""
             WITH v AS (SELECT lp.betreiber_name, lp.name_roh, count(*) n FROM lp JOIN zuordnung z USING (betreiber, point_id)
                        WHERE z.ist_stammquelle AND lp.aktiv AND lp.name_roh IS NOT NULL GROUP BY ALL),
@@ -258,10 +265,10 @@ class Gold:
                        FROM master GROUP BY 1)
             SELECT g.*, coalesce(vv.namen_varianten, 0) namen_varianten, vv.namen_beispiele
             FROM g LEFT JOIN vv USING (betreiber_name) ORDER BY ladepunkte_aktiv DESC, betreiber_name""",
-                         self.gold / "betreiber.parquet")
+                         self.gold / "dim_betreiber.parquet")
         geo = self.q("SELECT count(*) FILTER (WHERE bundesland IS NULL), count(*) FILTER (WHERE status_betreiber IS NULL) "
                      "FROM master WHERE aktiv").fetchone()
-        self.log(f"ladepunkt_master: {n} Ladepunkte aus {n_z} Angeboten; aktiv ohne Bundesland: {geo[0]}, "
+        self.log(f"dim_ladepunkt: {n} Ladepunkte aus {n_z} Angeboten; aktiv ohne Bundesland: {geo[0]}, "
                  f"aktiv ohne Statusquelle: {geo[1]}; {n_b} Betreiber")
 
     def betreiber_namen(self):
@@ -368,7 +375,7 @@ class Gold:
         utc_days = {(d0).date().isoformat(), (d1 - timedelta(microseconds=1)).date().isoformat()}
         lo, hi = (d0 - timedelta(days=1)).timestamp(), d1.timestamp()
         sel = [p for p, datum, fmin, fmax in files if datum in utc_days or (fmax >= lo and fmin < hi)]
-        prev = self.part("status_intervalle", "datum", d - timedelta(days=1))
+        prev = self.part("fct_status_intervall", "datum", d - timedelta(days=1))
         carry = (f"SELECT quelle betreiber, point_id, status, kategorie, operation_status, seit FROM '{prev.as_posix()}' WHERE letztes"
                  if prev.exists() else
                  "SELECT NULL::VARCHAR betreiber, NULL::VARCHAR point_id, NULL::VARCHAR status, NULL::VARCHAR kategorie, "
@@ -409,12 +416,12 @@ class Gold:
             LEFT JOIN bz b ON b.betreiber = p.betreiber AND b.point_id = p.point_id
             WHERE p.von < p.bis OR (p.letztes AND p.von <= p.bis)
             ORDER BY p.betreiber, p.point_id, p.von"""
-        return self.write(query, self.part("status_intervalle", "datum", d))
+        return self.write(query, self.part("fct_status_intervall", "datum", d))
 
     # ------------------------------------------------------------ 4. Ladevorgänge
     def build_ladevorgaenge(self, days: list[date]) -> int:
         """Ladevorgänge mit Beginn an den Tagen `days`; gelesen werden die Intervalle ab dem Vortag bis 2 Tage danach."""
-        have = self.parts("status_intervalle")
+        have = self.parts("fct_status_intervall")
         want = [(days[0] + timedelta(days=i)).isoformat() for i in range(-1, (days[-1] - days[0]).days + 3)]
         files = [have[k] for k in want if k in have]
         if not files:
@@ -472,7 +479,7 @@ class Gold:
                            FROM lp l LEFT JOIN bz b USING (betreiber, point_id)) k
                        ON k.betreiber = lv.betreiber AND k.point_id = lv.point_id
                 WHERE lv.datum = DATE '{d.isoformat()}' ORDER BY lv.betreiber, lv.point_id, lv.beginn""",
-                            self.part("ladevorgaenge", "datum", d))
+                            self.part("fct_ladevorgang", "datum", d))
         return n
 
     # ------------------------------------------------------------ Preise
@@ -532,7 +539,7 @@ class Gold:
     # ------------------------------------------------------------ 5. Tage, Monate
     def build_tag(self, d: date) -> int:
         d0, d1 = self.day_bounds(d)
-        iv, lv = self.part("status_intervalle", "datum", d), self.part("ladevorgaenge", "datum", d)
+        iv, lv = self.part("fct_status_intervall", "datum", d), self.part("fct_ladevorgang", "datum", d)
         if not iv.exists():
             return 0
         lv_sql = (f"SELECT * RENAME (quelle AS betreiber) FROM '{lv.as_posix()}'" if lv.exists() else
@@ -570,11 +577,11 @@ class Gold:
             LEFT JOIN zuordnung z USING (betreiber, point_id)
             LEFT JOIN lp k USING (betreiber, point_id)
             LEFT JOIN bz b USING (betreiber, point_id)
-            ORDER BY i.betreiber, i.point_id""", self.part("tag_ladepunkt", "datum", d))
+            ORDER BY i.betreiber, i.point_id""", self.part("agg_tag_ladepunkt", "datum", d))
 
     def build_monat(self, monat: str) -> int:
-        tage = [p for k, p in self.parts("tag_ladepunkt").items() if k.startswith(monat)]
-        lvs = [p for k, p in self.parts("ladevorgaenge").items() if k.startswith(monat)]
+        tage = [p for k, p in self.parts("agg_tag_ladepunkt").items() if k.startswith(monat)]
+        lvs = [p for k, p in self.parts("fct_ladevorgang").items() if k.startswith(monat)]
         if not tage:
             return 0
         lv_sql = (f"SELECT * RENAME (quelle AS betreiber) FROM read_parquet({lst(lvs)})" if lvs else
@@ -600,7 +607,7 @@ class Gold:
                    round(100 * (t.erfasst_s - t.luecke_s) / t.zeit_s, 2) abdeckung_pct,
                    t.frei_s, t.belegt_s, t.ladend_s, t.ausser_betrieb_s, t.unbekannt_s, t.erfasst_s, t.luecke_s, t.zeit_s
             FROM t LEFT JOIN l USING (betreiber, point_id) ORDER BY t.betreiber, t.point_id""",
-                          self.part("monat_ladepunkt", "monat", monat))
+                          self.part("agg_monat_ladepunkt", "monat", monat))
 
     # ------------------------------------------------------------ 6. Bestand, Preise je Monat
     def build_monate_tabelle(self):
@@ -640,7 +647,7 @@ class Gold:
                    CAST(sum(a.zugang) AS INTEGER) zugaenge, CAST(sum(a.abgang) AS INTEGER) abgaenge
             FROM alle a JOIN master ma USING (master_id) JOIN monate m USING (monat)
             GROUP BY ALL ORDER BY monat, quelle, betreiber_name, betreiber_id, bundesland, ladepunkt_kategorie""",
-                          self.gold / "bestand_monat.parquet")
+                          self.gold / "agg_bestand_monat.parquet")
 
     def build_preis_monat(self) -> int:
         # Preis je realem Ladepunkt zum Stichtag (12 Uhr Ortszeit), aus Stammquelle, sonst Statusquelle
@@ -689,13 +696,13 @@ class Gold:
                                                           g.ladepunkt_kategorie ORDER BY g.monat) kwh_median_aenderung
             FROM g JOIN monate m USING (monat)
             ORDER BY 1, g.betreiber, g.betreiber_name, g.betreiber_id, g.ladepunkt_kategorie""",
-                          self.gold / "preis_monat.parquet")
+                          self.gold / "agg_preis_monat.parquet")
 
     # ------------------------------------------------------------ Ablauf
     def run(self, rebuild: bool = False, tage: int = TAGE):
         t0 = time.monotonic()
         if rebuild:
-            for t in ("status_intervalle", "ladevorgaenge", "tag_ladepunkt", "monat_ladepunkt"):
+            for t in ("fct_status_intervall", "fct_ladevorgang", "agg_tag_ladepunkt", "agg_monat_ladepunkt"):
                 shutil.rmtree(self.gold / t, ignore_errors=True)
         files = self.file_index()
         if not files:
@@ -712,7 +719,7 @@ class Gold:
             self.log("noch kein Abo mit Daten")
             return
         erster = self.local_date(datetime.fromtimestamp(erster, timezone.utc))
-        vorhanden = sorted(date.fromisoformat(k) for k in self.parts("status_intervalle"))
+        vorhanden = sorted(date.fromisoformat(k) for k in self.parts("fct_status_intervall"))
         start = heute - timedelta(days=tage - 1)
         if vorhanden:
             start = min(start, vorhanden[-1] + timedelta(days=1))
@@ -732,7 +739,23 @@ class Gold:
         n_preis = self.build_preis_monat()
         self.log(f"gold: Stand {self.stand:%Y-%m-%d %H:%M} UTC, Tage {days[0]}..{days[-1]}: {n_iv} Intervalle, "
                  f"{n_lv} Ladevorgänge, {n_tag} Tageszeilen, {n_mon} Monatszeilen ({', '.join(monate)}); "
-                 f"bestand_monat {n_best}, preis_monat {n_preis} Zeilen; {time.monotonic() - t0:.0f}s")
+                 f"agg_bestand_monat {n_best}, agg_preis_monat {n_preis} Zeilen; {time.monotonic() - t0:.0f}s")
+        self.alte_namen_entfernen()
+
+    def alte_namen_entfernen(self):
+        """Tabellen unter den Namen bis 30.11.2026 löschen (ersetzt durch dim_/fct_/agg_/map_)."""
+        weg = []
+        for name in ALTE_NAMEN:
+            p = self.gold / name
+            if p.is_dir():
+                shutil.rmtree(p)
+            elif p.exists():
+                p.unlink()
+            else:
+                continue
+            weg.append(name)
+        if weg:
+            self.log(f"alte Tabellennamen entfernt: {', '.join(weg)}")
 
 
 def main() -> int:

@@ -18,7 +18,7 @@ Datenbankserver.
 |---|---|
 | `1_bronze` | Rohantworten der Mobilithek, unverändert, plus Abrufprotokoll (Grundlage der Lückenerkennung) |
 | `2_silver` | Stammdaten (Standort, Säule, Ladepunkt, Preise) mit Gültigkeitszeitraum; dynamisch nur Statusänderungen |
-| `3_gold` | Statusintervalle, Ladevorgänge, Tages-/Monatswerte je Ladepunkt, Bestand und Preise je Monat |
+| `3_gold` | `dim_` Stammdaten (Ladepunkt, Betreiber, Abo), `fct_` Ereignisse (Statusintervalle, Ladevorgänge, Abruflücken), `agg_` Tages-/Monatswerte je Ladepunkt, Bestand und Preise je Monat, `map_` Zuordnung der Angebote zu realen Ladepunkten |
 
 Regeln und Tabellenaufbau stehen in [`db/SCHEMA.md`](db/SCHEMA.md), unter anderem:
 
@@ -77,7 +77,7 @@ Auswertungen lassen sich direkt mit DuckDB abfragen, zum Beispiel:
 
 ```sql
 SELECT betreiber_name, ladepunkt_kategorie, count(*) AS ladevorgaenge, median(dauer_min) AS median_min
-FROM 'db/3_gold/ladevorgaenge/*/*.parquet'
+FROM 'db/3_gold/fct_ladevorgang/*/*.parquet'
 WHERE plausibel AND ist_statusquelle
 GROUP BY ALL ORDER BY ladevorgaenge DESC;
 ```
