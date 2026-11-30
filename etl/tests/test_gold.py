@@ -53,9 +53,14 @@ kind = "static"
 """
 
 # Ladepunkte: (betreiber, point_id, evse_id, kW)
-POINTS = [("op", "A", "DE*OP*E1", 11), ("op", "B", "DE*OP*E2", 150), ("op", "C", "DE*OP*E3", 350),
-          ("op", "D", "DE*OP*E4", 50), ("op", "E", "DE*OP*E5", 300), ("agg", "A2", "de*op*e1", 11),
-          ("gap", "G", "DE*GP*E1", 22)]
+POINTS = [("op", "A", "DE*OPR*E1", 11), ("op", "B", "DE*OPR*E2", 150), ("op", "C", "DE*OPR*E3", 350),
+          ("op", "D", "DE*OPR*E4", 50), ("op", "E", "DE*OPR*E5", 300), ("agg", "A2", "de*opr*e1", 11),
+          ("gap", "G", "DE*GAP*E1", 22)]
+# gemeldete Betreibernamen je Quelle (Standort); Korrekturregel für die ID DE*GAP
+NAMEN = {"op": "Operator  GmbH", "agg": "Sammel AG", "gap": "gap ort 1"}
+KORREKTUR = """betreiber_id,name_muster,betreiber_name,hinweis
+DE*GAP,,Gap ({id}),Test
+"""
 
 # Statusmeldungen: (betreiber, point_id, status, last_updated, fetched_utc oder None = lu + 1 min)
 EVENTS = [
@@ -103,7 +108,7 @@ def make_fixture(root: Path):
                          DIM_LADEPUNKT), silver / "dim_ladepunkt.parquet")
     pq.write_table(table([{**base(b), "site_id": f"S{p}", "station_id": f"T{p}"} for b, p, e, kw in POINTS], DIM_STATION),
                    silver / "dim_station.parquet")
-    pq.write_table(table([{**base(b), "site_id": f"S{p}", "operator_name": b, "lat": 52.52, "lon": 13.40,
+    pq.write_table(table([{**base(b), "site_id": f"S{p}", "operator_name": NAMEN[b], "lat": 52.52, "lon": 13.40,
                            "postcode": "10115", "city": "Berlin"} for b, p, e, kw in POINTS], DIM_STANDORT),
                    silver / "dim_standort.parquet")
     pr = lambda pid, typ, val, **kw: {"sub": "op_stat", "betreiber": "op", "fetched_utc": t_stat, "source_file": "x",
@@ -128,6 +133,7 @@ def make_fixture(root: Path):
     lines.append(f'{U(29, 13).isoformat()},op_dyn,,0,30000,,"ReadTimeout: x, y"')
     (abrufe / "polls.csv").write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
     (root / "config.toml").write_text(CONFIG, encoding="utf-8")
+    (root / "korrektur.csv").write_text(KORREKTUR, encoding="utf-8")
     return silver, abrufe
 
 
@@ -137,10 +143,10 @@ def bg_kat(status):
 
 def build(root: Path, gold: Path, rebuild=True, tage=3):
     silver, abrufe = root / "silver", root / "abrufe"
-    bg.Gold(silver, abrufe, gold, root / "config.toml", log=lambda m: None).run(rebuild=rebuild, tage=tage)
+    bg.Gold(silver, abrufe, gold, root / "config.toml", log=lambda m: None, korrektur=root / "korrektur.csv").run(rebuild=rebuild, tage=tage)
 
 
-def rows(gold: Path, t: str, where="true", order="betreiber, point_id"):
+def rows(gold: Path, t: str, where="true", order="quelle, point_id"):
     """Zeilen als dicts; Zeitstempel als UTC ohne Zeitzone (Windows-Python hat keine Zeitzonen-Datenbank)."""
     c = duckdb.connect()
     c.execute("SET TimeZone = 'UTC'")
@@ -187,14 +193,14 @@ def run_all():
 
         assert lv["G"]["grund"] == "luecke" and lv["G"]["luecke_s"] > 0
         lu = rows(gold, "abruf_luecken.parquet", order="von")
-        assert len(lu) == 1 and lu[0]["betreiber"] == "gap"
+        assert len(lu) == 1 and lu[0]["quelle"] == "gap"
         print("ok   Abruflücke")
 
         # Dubletten: eine Zeile je EVSE-ID, Betreiber vor Sammelanbieter, Statusquelle = Betreiber
         m = rows(gold, "ladepunkt_master.parquet", order="master_id")
-        assert len(m) == 6 and next(r for r in m if r["master_id"] == "DEOPE1")["betreiber"] == "op"
+        assert len(m) == 6 and next(r for r in m if r["master_id"] == "DEOPRE1")["quelle"] == "op"
         z = {r["point_id"]: r for r in rows(gold, "ladepunkt_zuordnung.parquet")}
-        assert z["A"]["ist_statusquelle"] and not z["A2"]["ist_statusquelle"] and z["A2"]["master_id"] == "DEOPE1"
+        assert z["A"]["ist_statusquelle"] and not z["A2"]["ist_statusquelle"] and z["A2"]["master_id"] == "DEOPRE1"
         assert lv["A2"]["ist_statusquelle"] is False and a[0]["ist_statusquelle"]
         assert all(r["bundesland"] == "Berlin" and r["kreis_id"] == "DE300" for r in m)
         print("ok   Dubletten, Statusquelle, Bundesland")
@@ -209,6 +215,19 @@ def run_all():
             assert all(r["ladepunkt_kategorie"] for r in rows(gold, t, order="1")), t
         print("ok   Ladepunkt-Kategorie in allen Tabellen")
 
+        # Betreiber: ID aus der EVSE-ID, Name in häufigster Schreibweise bzw. aus der Korrekturregel;
+        # die Dublette beim Sammelanbieter bekommt den Betreiber des realen Ladepunkts
+        bt = {r["point_id"]: (r["betreiber_id"], r["betreiber_name"]) for r in m}
+        assert bt["A"] == ("DE*OPR", "Operator  GmbH".replace("  ", " ")) and bt["G"] == ("DE*GAP", "Gap (DE*GAP)")
+        assert next(r for r in m if r["point_id"] == "G")["betreiber_name_quelle"] == "korrektur"
+        assert z["A2"]["betreiber_name"] == "Operator GmbH" and lv["A2"]["betreiber_name"] == "Operator GmbH"
+        for t in ("ladevorgaenge/*/*.parquet", "status_intervalle/*/*.parquet", "tag_ladepunkt/*/*.parquet",
+                  "monat_ladepunkt/*/*.parquet", "bestand_monat.parquet", "preis_monat.parquet"):
+            assert all(r["betreiber_id"] and r["betreiber_name"] and r["quelle"] for r in rows(gold, t, order="1")), t
+        bs = {r["betreiber_name"]: r for r in rows(gold, "betreiber.parquet", order="1")}
+        assert bs["Operator GmbH"]["ladepunkte_aktiv"] == 5 and bs["Gap (DE*GAP)"]["betreiber_ids"] == "DE*GAP"
+        print("ok   Betreiber in allen Tabellen, Korrekturregel")
+
         # Tageswerte: A am 29.11. (ab 13:22 Ortszeit erfasst): 1 Vorgang; Abdeckung < 100 %, 30.11. offen
         t = {(str(r["datum"]), r["point_id"]): r for r in rows(gold, "tag_ladepunkt/*/*.parquet")}
         ta = t[("2026-11-29", "A")]
@@ -220,14 +239,14 @@ def run_all():
 
         b = rows(gold, "bestand_monat.parquet", order="ladepunkt_kategorie")
         assert sum(r["ladepunkte"] for r in b) == 6 and sum(r["dc"] for r in b) == 4
-        p = {(r["betreiber"], r["ladepunkt_kategorie"]): r for r in rows(gold, "preis_monat.parquet", order="1")}
+        p = {(r["quelle"], r["ladepunkt_kategorie"]): r for r in rows(gold, "preis_monat.parquet", order="1")}
         assert p[("op", "Normalladepunkt (bis 22 kW)")]["kwh_median"] == 0.59
         assert p[("op", "HPC 150-299 kW")]["kwh_median"] == 0.40  # Stichtag 12 Uhr -> Tagpreis
         print("ok   bestand_monat, preis_monat")
 
         # Laufender Betrieb (nur letzte Tage) liefert dasselbe wie der Neuaufbau
-        key = {"ladevorgaenge": "betreiber, point_id, beginn", "status_intervalle": "betreiber, point_id, von",
-               "tag_ladepunkt": "betreiber, point_id, datum"}
+        key = {"ladevorgaenge": "quelle, point_id, beginn", "status_intervalle": "quelle, point_id, von",
+               "tag_ladepunkt": "quelle, point_id, datum"}
         snap = {t: rows(gold, f"{t}/*/*.parquet", order=o) for t, o in key.items()}
         build(root, gold, rebuild=False, tage=1)
         build(root, gold, rebuild=False, tage=3)

@@ -27,6 +27,8 @@ Regeln und Tabellenaufbau stehen in [`db/SCHEMA.md`](db/SCHEMA.md), unter andere
 - **Dubletten:** Ladepunkte, die direkt und über Sammelanbieter gemeldet werden, werden über die EVSE-ID
   zusammengeführt; der Betreiber hat Vorrang.
 - **Bundesland/Kreis:** aus den Koordinaten (Punkt-in-Polygon gegen NUTS-3-Grenzen).
+- **Betreiber:** `quelle` ist das Mobilithek-Angebot (z. B. ein Sammelanbieter), `betreiber_name` der tatsächliche
+  Betreiber – bereinigt aus den Stammdaten, Sonderfälle in `etl/ref/betreiber_korrektur.csv`.
 - **Ladepunkt-Kategorien:** Normalladepunkt (bis 22 kW), Schnellladepunkt (über 22 bis 149 kW),
   HPC 150–299 kW, HPC 300–349 kW, HPC ab 350 kW.
 - **Preise:** zum Beginn des Ladevorgangs gültiger kWh- und Minutenpreis; Blockiergebühren getrennt.
@@ -74,10 +76,10 @@ Der Sammler läuft dauerhaft; Parser und Auswertung laufen alle 15 Minuten über
 Auswertungen lassen sich direkt mit DuckDB abfragen, zum Beispiel:
 
 ```sql
-SELECT betreiber, ladepunkt_kategorie, count(*) AS ladevorgaenge, median(dauer_min) AS median_min
+SELECT betreiber_name, ladepunkt_kategorie, count(*) AS ladevorgaenge, median(dauer_min) AS median_min
 FROM 'db/3_gold/ladevorgaenge/*/*.parquet'
-WHERE plausibel
-GROUP BY ALL ORDER BY ALL;
+WHERE plausibel AND ist_statusquelle
+GROUP BY ALL ORDER BY ladevorgaenge DESC;
 ```
 
 ## Lizenz und Quellen

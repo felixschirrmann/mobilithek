@@ -7,10 +7,14 @@
 Tage sind Kalendertage in Europe/Berlin. "Stand" = letzte Abrufzeit in den Silver-Daten; der laufende Tag
 reicht bis dahin, Zeiträume danach sind offen.
 
+Spalten: `quelle` = Mobilithek-Angebot (in Silver `betreiber`), `betreiber_id` / `betreiber_name` = tatsächlicher
+Betreiber (db/SCHEMA.md 4.9). Intern heißt das Angebot weiter `betreiber`; umbenannt wird beim Schreiben.
+
 Ablauf
   1. abos, abruf_luecken      erster Abruf je dyn-Abo (Abostart), Abruflücken > 60 min (polls*.csv)
-  2. ladepunkt_master         ein Eintrag je realem Ladepunkt (EVSE-ID), Kreis/Bundesland aus Koordinaten
-     ladepunkt_zuordnung      jede (betreiber, point_id) -> master_id, Stamm- und Statusquelle
+  2. ladepunkt_master         ein Eintrag je realem Ladepunkt (EVSE-ID), Kreis/Bundesland aus Koordinaten, Betreiber
+     ladepunkt_zuordnung      jede (quelle, point_id) -> master_id, Stamm- und Statusquelle
+     betreiber                ein Eintrag je Betreibername (IDs, Ladepunkte, Namensvarianten)
   3. status_intervalle        Status je Ladepunkt von-bis, an Mitternacht geteilt; Partition = Tag
   4. ladevorgaenge            zusammenhängende Folge charging/occupied (Unterbrechungen < 2 min überbrückt)
   5. tag_ladepunkt, monat_ladepunkt
@@ -37,6 +41,7 @@ import pyarrow.parquet as pq
 BASE = Path(__file__).resolve().parents[2]
 REF = BASE / "etl" / "ref"
 CONFIG = BASE / "config" / "config.toml"
+KORREKTUR = REF / "betreiber_korrektur.csv"
 
 TZ = "Europe/Berlin"
 TAGE = 3                  # so viele Tage werden je Lauf neu gerechnet
@@ -67,8 +72,10 @@ def ts_sql(d: datetime) -> str:
 
 
 class Gold:
-    def __init__(self, silver: Path, abrufe: Path, gold: Path, config: Path = CONFIG, log=print):
+    def __init__(self, silver: Path, abrufe: Path, gold: Path, config: Path = CONFIG, log=print,
+                 korrektur: Path = KORREKTUR):
         self.silver, self.abrufe, self.gold, self.config, self.log = silver, abrufe, gold, config, log
+        self.korrektur = korrektur
         self.c = duckdb.connect()
         self.c.execute("SET TimeZone = 'UTC'")
         self.c.execute(KATEGORIE_MACRO)
@@ -154,8 +161,11 @@ class Gold:
         else:
             self.q("CREATE OR REPLACE TEMP TABLE polls (ts_utc TIMESTAMPTZ, name VARCHAR, http INTEGER)")
         old = self.gold / "abos.parquet"
-        prev = f"SELECT betreiber, abostart FROM '{old.as_posix()}'" if old.exists() else \
-            "SELECT NULL::VARCHAR betreiber, NULL::TIMESTAMPTZ abostart WHERE false"
+        if old.exists():  # Spalte hieß bis 30.11.2026 "betreiber", seitdem "quelle"
+            col = "quelle" if "quelle" in pq.ParquetFile(old).schema_arrow.names else "betreiber"
+            prev = f"SELECT {col} betreiber, abostart FROM '{old.as_posix()}'"
+        else:
+            prev = "SELECT NULL::VARCHAR betreiber, NULL::TIMESTAMPTZ abostart WHERE false"
         # Abostart = erster Abruf mit Daten; einmal festgestellt, bleibt er (polls.csv wird später rotiert)
         self.q(f"""CREATE OR REPLACE TEMP TABLE abos AS
             WITH neu AS (SELECT regexp_replace(name, '_dyn$', '') betreiber, min(ts_utc) abostart
@@ -163,14 +173,15 @@ class Gold:
                  alle AS (SELECT betreiber, min(abostart) abostart FROM (SELECT * FROM neu UNION ALL {prev}) GROUP BY 1)
             SELECT c.betreiber, a.abostart, coalesce(c.aggregator, false) aggregator, coalesce(c.dyn_abo, false) dyn_abo
             FROM cfg c FULL JOIN alle a USING (betreiber)""")
-        self.write("SELECT * FROM abos ORDER BY betreiber", old)
+        self.write("SELECT * RENAME (betreiber AS quelle) FROM abos ORDER BY quelle", old)
         self.q(f"""CREATE OR REPLACE TEMP TABLE luecken AS
             WITH ok AS (SELECT regexp_replace(name, '_dyn$', '') betreiber, ts_utc FROM polls WHERE http IN {OK_HTTP}),
                  g AS (SELECT betreiber, ts_utc von,
                               coalesce(lead(ts_utc) OVER (PARTITION BY betreiber ORDER BY ts_utc), {ts_sql(self.stand)}) bis
                        FROM ok)
             SELECT betreiber, von, bis, round(epoch(bis - von) / 60, 1) dauer_min FROM g WHERE epoch(bis - von) > {LUECKE_S}""")
-        n = self.write("SELECT * FROM luecken ORDER BY betreiber, von", self.gold / "abruf_luecken.parquet")
+        n = self.write("SELECT * RENAME (betreiber AS quelle) FROM luecken ORDER BY quelle, von",
+                       self.gold / "abruf_luecken.parquet")
         self.log(f"abos: {self.q('SELECT count(*) FROM abos WHERE abostart IS NOT NULL').fetchone()[0]} mit Abostart, "
                  f"{n} Abruflücken > {LUECKE_S // 60} min")
 
@@ -198,6 +209,7 @@ class Gold:
             FROM v LEFT JOIN st USING (betreiber, station_id) LEFT JOIN sd ON sd.betreiber = v.betreiber AND sd.site_id = v.site_id
             LEFT JOIN abos a ON a.betreiber = v.betreiber""")
         self.geo()
+        self.betreiber_namen()
         # Stammquelle: aktiv vor entfernt, Betreiber vor Sammelanbieter, mit dyn-Daten vor ohne
         # Statusquelle: unter denen mit dyn-Daten ebenso
         self.q("""CREATE OR REPLACE TEMP TABLE zuordnung AS
@@ -208,7 +220,6 @@ class Gold:
                    hat_dyn AND row_number() OVER (PARTITION BY master_id ORDER BY hat_dyn DESC, aktiv DESC, aggregator,
                                                   betreiber, point_id) = 1 ist_statusquelle
             FROM m""")
-        n_z = self.write("SELECT * FROM zuordnung ORDER BY master_id, betreiber", self.gold / "ladepunkt_zuordnung.parquet")
         self.q("""CREATE OR REPLACE TEMP TABLE master AS
             WITH q AS (SELECT master_id, count(*) n_quellen, string_agg(betreiber, ',' ORDER BY betreiber) quellen,
                               bool_or(aktiv) aktiv, any_value(betreiber) FILTER (WHERE ist_statusquelle) status_betreiber,
@@ -218,16 +229,86 @@ class Gold:
             SELECT z.master_id, lp.evse_id, lp.betreiber, lp.point_id, lp.station_id, lp.site_id, q.aktiv,
                    e.erstmals, CASE WHEN NOT q.aktiv THEN lp.entfernt END entfernt,
                    lp.current_type, lp.max_power_kw, lp.ladepunkt_kategorie, lp.connectors, lp.number_of_connectors, lp.usage_type,
+                   lp.betreiber_id, lp.betreiber_id_herkunft, lp.betreiber_name, lp.betreiber_name_quelle,
                    lp.operator_id, lp.operator_name, lp.site_name, lp.street, lp.postcode, lp.city, lp.lat, lp.lon,
                    lp.kreis_id, lp.kreis, lp.bundesland_id, lp.bundesland, lp.geo_quelle, lp.bnetza_id,
                    lp.aggregator, q.status_betreiber, q.status_point_id, q.n_quellen, q.quellen
             FROM zuordnung z JOIN lp USING (betreiber, point_id) JOIN q USING (master_id) JOIN e USING (master_id)
             WHERE z.ist_stammquelle""")
-        n = self.write("SELECT * FROM master ORDER BY master_id", self.gold / "ladepunkt_master.parquet")
+        # Betreiber je Angebotszeile = Betreiber des realen Ladepunkts (einheitlich über alle Quellen)
+        self.q("""CREATE OR REPLACE TEMP TABLE bz AS
+            SELECT z.betreiber, z.point_id, ma.betreiber_id, ma.betreiber_name
+            FROM zuordnung z JOIN master ma USING (master_id)""")
+        n_z = self.write("""SELECT z.* RENAME (betreiber AS quelle), b.betreiber_id, b.betreiber_name
+                            FROM zuordnung z JOIN bz b USING (betreiber, point_id) ORDER BY z.master_id, quelle""",
+                         self.gold / "ladepunkt_zuordnung.parquet")
+        n = self.write("SELECT * RENAME (betreiber AS quelle, status_betreiber AS status_quelle) FROM master ORDER BY master_id",
+                       self.gold / "ladepunkt_master.parquet")
+        n_b = self.write("""
+            WITH v AS (SELECT lp.betreiber_name, lp.name_roh, count(*) n FROM lp JOIN zuordnung z USING (betreiber, point_id)
+                       WHERE z.ist_stammquelle AND lp.aktiv AND lp.name_roh IS NOT NULL GROUP BY ALL),
+                 vv AS (SELECT betreiber_name, count(*) namen_varianten,
+                               string_agg(name_roh, ' | ' ORDER BY rn) FILTER (WHERE rn <= 5) namen_beispiele
+                        FROM (SELECT *, row_number() OVER (PARTITION BY betreiber_name ORDER BY n DESC, name_roh) rn FROM v)
+                        GROUP BY 1),
+                 g AS (SELECT betreiber_name, string_agg(DISTINCT betreiber_name_quelle, ',') betreiber_name_quelle,
+                              count(*) FILTER (WHERE aktiv) ladepunkte_aktiv, count(*) ladepunkte,
+                              string_agg(DISTINCT betreiber_id, ',' ORDER BY betreiber_id) betreiber_ids,
+                              string_agg(DISTINCT betreiber, ',' ORDER BY betreiber) quellen
+                       FROM master GROUP BY 1)
+            SELECT g.*, coalesce(vv.namen_varianten, 0) namen_varianten, vv.namen_beispiele
+            FROM g LEFT JOIN vv USING (betreiber_name) ORDER BY ladepunkte_aktiv DESC, betreiber_name""",
+                         self.gold / "betreiber.parquet")
         geo = self.q("SELECT count(*) FILTER (WHERE bundesland IS NULL), count(*) FILTER (WHERE status_betreiber IS NULL) "
                      "FROM master WHERE aktiv").fetchone()
         self.log(f"ladepunkt_master: {n} Ladepunkte aus {n_z} Angeboten; aktiv ohne Bundesland: {geo[0]}, "
-                 f"aktiv ohne Statusquelle: {geo[1]}")
+                 f"aktiv ohne Statusquelle: {geo[1]}; {n_b} Betreiber")
+
+    def betreiber_namen(self):
+        """Betreiber je Angebotszeile (db/SCHEMA.md 4.9).
+        betreiber_id: Betreiberkennung der EVSE-ID (CC*XXX), sonst aus point_id, sonst aus operator_id.
+                      Oft die Kennung einer Plattform, nicht des Betreibers selbst.
+        betreiber_name: Korrekturregel (etl/ref/betreiber_korrektur.csv), sonst gemeldeter Name in der häufigsten
+                        Schreibweise (Groß-/Kleinschreibung, Leer- und Satzzeichen zusammengefasst), sonst häufigster
+                        Name der ID, sonst die Quelle."""
+        if self.korrektur.exists():
+            self.q(f"""CREATE OR REPLACE TEMP TABLE regeln AS
+                SELECT row_number() OVER () nr, nullif(trim(betreiber_id), '') betreiber_id,
+                       nullif(trim(name_muster), '') name_muster, trim(betreiber_name) betreiber_name
+                FROM read_csv('{self.korrektur.as_posix()}', header = true, all_varchar = true, comment = '#')
+                WHERE nullif(trim(betreiber_name), '') IS NOT NULL""")
+        else:
+            self.q("CREATE OR REPLACE TEMP TABLE regeln (nr BIGINT, betreiber_id VARCHAR, name_muster VARCHAR, betreiber_name VARCHAR)")
+        self.q(r"""CREATE OR REPLACE TEMP TABLE lp AS
+            WITH a AS (SELECT lp.*, coalesce(evse_key, '') ek,
+                              upper(regexp_replace(coalesce(point_id, ''), '[^A-Za-z0-9]', '', 'g')) pk,
+                              upper(regexp_replace(coalesce(operator_id, ''), '[^A-Za-z0-9]', '', 'g')) ok,
+                              nullif(trim(regexp_replace(operator_name, '\s+', ' ', 'g')), '') name_roh FROM lp),
+                 b AS (SELECT a.*, CASE WHEN regexp_matches(ek, '^[A-Z]{2}[A-Z0-9]{3}E') THEN 'evse'
+                                        WHEN regexp_matches(pk, '^[A-Z]{2}[A-Z0-9]{3}E[A-Z0-9]') THEN 'point_id'
+                                        WHEN regexp_matches(ok, '^[A-Z]{2}[A-Z0-9]{3}$|^[A-Z0-9]{3}$') THEN 'operator_id'
+                                   END betreiber_id_herkunft FROM a),
+                 c AS (SELECT b.*, CASE betreiber_id_herkunft WHEN 'evse' THEN left(ek, 5) WHEN 'point_id' THEN left(pk, 5)
+                                        WHEN 'operator_id' THEN CASE WHEN length(ok) = 3 THEN 'DE' || ok ELSE ok END END k,
+                              nullif(regexp_replace(lower(name_roh), '[^a-z0-9äöüß]', '', 'g'), '') nk FROM b),
+                 d AS (SELECT c.* EXCLUDE (k), CASE WHEN k IS NOT NULL THEN left(k, 2) || '*' || substr(k, 3, 3) END betreiber_id
+                       FROM c),
+                 r AS (SELECT d.betreiber, d.point_id,
+                              arg_min(replace(g.betreiber_name, '{id}', coalesce(d.betreiber_id, '?')), g.nr) name_regel
+                       FROM d JOIN regeln g ON (g.betreiber_id IS NULL OR g.betreiber_id = d.betreiber_id)
+                                           AND (g.name_muster IS NULL OR d.name_roh ILIKE g.name_muster)
+                       GROUP BY ALL),
+                 v AS (SELECT nk, arg_max(name_roh, n) name_haeufig
+                       FROM (SELECT nk, name_roh, count(*) n FROM d WHERE nk IS NOT NULL GROUP BY ALL) GROUP BY nk),
+                 i AS (SELECT betreiber_id, arg_max(name_roh, n) name_id
+                       FROM (SELECT betreiber_id, name_roh, count(*) n FROM d
+                             WHERE betreiber_id IS NOT NULL AND name_roh IS NOT NULL GROUP BY ALL) GROUP BY betreiber_id)
+            SELECT d.* EXCLUDE (ek, pk, ok, nk),
+                   coalesce(r.name_regel, v.name_haeufig, i.name_id, d.betreiber) betreiber_name,
+                   CASE WHEN r.name_regel IS NOT NULL THEN 'korrektur' WHEN v.name_haeufig IS NOT NULL THEN 'gemeldet'
+                        WHEN i.name_id IS NOT NULL THEN 'id' ELSE 'quelle' END betreiber_name_quelle
+            FROM d LEFT JOIN r USING (betreiber, point_id) LEFT JOIN v USING (nk)
+            LEFT JOIN i ON i.betreiber_id = d.betreiber_id""")
 
     def geo(self):
         """Kreis / Bundesland aus Koordinaten (Punkt-in-Polygon über NUTS-3-Grenzkanten, Paritätsregel);
@@ -288,7 +369,7 @@ class Gold:
         lo, hi = (d0 - timedelta(days=1)).timestamp(), d1.timestamp()
         sel = [p for p, datum, fmin, fmax in files if datum in utc_days or (fmax >= lo and fmin < hi)]
         prev = self.part("status_intervalle", "datum", d - timedelta(days=1))
-        carry = (f"SELECT betreiber, point_id, status, kategorie, operation_status, seit FROM '{prev.as_posix()}' WHERE letztes"
+        carry = (f"SELECT quelle betreiber, point_id, status, kategorie, operation_status, seit FROM '{prev.as_posix()}' WHERE letztes"
                  if prev.exists() else
                  "SELECT NULL::VARCHAR betreiber, NULL::VARCHAR point_id, NULL::VARCHAR status, NULL::VARCHAR kategorie, "
                  "NULL::VARCHAR operation_status, NULL::TIMESTAMPTZ seit WHERE false")
@@ -318,13 +399,14 @@ class Gold:
                  l AS (SELECT p.betreiber, p.point_id, p.von,
                               sum(epoch(least(p.bis, g.bis) - greatest(p.von, g.von))) luecke_s
                        FROM p JOIN luecken g ON g.betreiber = p.betreiber AND g.von < p.bis AND g.bis > p.von GROUP BY ALL)
-            SELECT DATE '{d.isoformat()}' datum, p.betreiber, p.point_id,
+            SELECT DATE '{d.isoformat()}' datum, p.betreiber quelle, p.point_id, b.betreiber_id, b.betreiber_name,
                    coalesce(k.ladepunkt_kategorie, 'unbekannt') ladepunkt_kategorie,
                    p.status, p.kategorie, p.operation_status,
                    p.seit, p.von, p.bis, epoch(p.bis - p.von) dauer_s, coalesce(l.luecke_s, 0) luecke_s,
                    p.letztes AND {D1} > {ST} offen, p.letztes
             FROM p LEFT JOIN l USING (betreiber, point_id, von)
             LEFT JOIN lp k ON k.betreiber = p.betreiber AND k.point_id = p.point_id
+            LEFT JOIN bz b ON b.betreiber = p.betreiber AND b.point_id = p.point_id
             WHERE p.von < p.bis OR (p.letztes AND p.von <= p.bis)
             ORDER BY p.betreiber, p.point_id, p.von"""
         return self.write(query, self.part("status_intervalle", "datum", d))
@@ -339,7 +421,7 @@ class Gold:
             return 0
         ST = ts_sql(self.stand)
         self.q(f"""CREATE OR REPLACE TEMP TABLE lv AS
-            WITH pc AS (SELECT * FROM read_parquet({lst(files)})),
+            WITH pc AS (SELECT * RENAME (quelle AS betreiber) FROM read_parquet({lst(files)})),
                  iv AS (SELECT betreiber, point_id, seit, status, operation_status, min(von) von, max(bis) bis,
                                bool_or(offen) offen, sum(luecke_s) luecke_s, sum(dauer_s) dauer_s
                         FROM pc GROUP BY ALL),
@@ -379,13 +461,16 @@ class Gold:
             n += self.write(f"""
                 SELECT lv.datum, z.master_id, coalesce(z.ist_statusquelle, false) ist_statusquelle,
                        coalesce(k.ladepunkt_kategorie, 'unbekannt') ladepunkt_kategorie, k.current_type,
-                       lv.* EXCLUDE (datum), lv.grund IS NULL plausibel,
+                       lv.betreiber quelle, lv.point_id, k.betreiber_id, k.betreiber_name,
+                       lv.* EXCLUDE (datum, betreiber, point_id), lv.grund IS NULL plausibel,
                        p.preis_quelle, p.kwh_preis, p.minuten_preis, p.blockier_preis, p.blockier_ab_min, p.grundpreis,
                        p.tageszeitabhaengig
                 FROM lv JOIN pz_in i ON i.betreiber = lv.betreiber AND i.point_id = lv.point_id AND i.t = lv.beginn
                 LEFT JOIN pz_out p USING (id)
                 LEFT JOIN zuordnung z ON z.betreiber = lv.betreiber AND z.point_id = lv.point_id
-                LEFT JOIN lp k ON k.betreiber = lv.betreiber AND k.point_id = lv.point_id
+                LEFT JOIN (SELECT l.betreiber, l.point_id, l.ladepunkt_kategorie, l.current_type, b.betreiber_id, b.betreiber_name
+                           FROM lp l LEFT JOIN bz b USING (betreiber, point_id)) k
+                       ON k.betreiber = lv.betreiber AND k.point_id = lv.point_id
                 WHERE lv.datum = DATE '{d.isoformat()}' ORDER BY lv.betreiber, lv.point_id, lv.beginn""",
                             self.part("ladevorgaenge", "datum", d))
         return n
@@ -450,7 +535,7 @@ class Gold:
         iv, lv = self.part("status_intervalle", "datum", d), self.part("ladevorgaenge", "datum", d)
         if not iv.exists():
             return 0
-        lv_sql = (f"SELECT * FROM '{lv.as_posix()}'" if lv.exists() else
+        lv_sql = (f"SELECT * RENAME (quelle AS betreiber) FROM '{lv.as_posix()}'" if lv.exists() else
                   "SELECT NULL::VARCHAR betreiber, NULL::VARCHAR point_id, NULL::BOOLEAN plausibel, NULL::DOUBLE dauer_min WHERE false")
         tag_s = (min(d1, self.stand) - d0).total_seconds()
         return self.write(f"""
@@ -462,7 +547,7 @@ class Gold:
                               sum(dauer_s) FILTER (WHERE status IN {LADEND}) ladend_s,
                               sum(dauer_s) erfasst_s, sum(luecke_s) luecke_s,
                               count(*) FILTER (WHERE von = seit) n_statuswechsel
-                       FROM '{iv.as_posix()}' GROUP BY ALL),
+                       FROM (SELECT * RENAME (quelle AS betreiber) FROM '{iv.as_posix()}') GROUP BY ALL),
                  l AS (SELECT betreiber, point_id, count(*) FILTER (WHERE plausibel) n_ladevorgaenge,
                               count(*) FILTER (WHERE NOT plausibel) n_unplausibel,
                               avg(dauer_min) FILTER (WHERE plausibel) dauer_mittel_min,
@@ -470,7 +555,8 @@ class Gold:
                               sum(dauer_min) FILTER (WHERE plausibel) / 60 ladezeit_h
                        FROM ({lv_sql}) GROUP BY ALL)
             SELECT DATE '{d.isoformat()}' datum, z.master_id, coalesce(z.ist_statusquelle, false) ist_statusquelle,
-                   i.betreiber, i.point_id, coalesce(k.ladepunkt_kategorie, 'unbekannt') ladepunkt_kategorie, k.current_type,
+                   i.betreiber quelle, i.point_id, b.betreiber_id, b.betreiber_name,
+                   coalesce(k.ladepunkt_kategorie, 'unbekannt') ladepunkt_kategorie, k.current_type,
                    coalesce(l.n_ladevorgaenge, 0) n_ladevorgaenge, coalesce(l.n_unplausibel, 0) n_unplausibel,
                    l.dauer_mittel_min, l.dauer_median_min, coalesce(l.ladezeit_h, 0) ladezeit_h,
                    round(100 * coalesce(i.belegt_s, 0) / nullif(coalesce(i.frei_s, 0) + coalesce(i.belegt_s, 0), 0), 2) auslastung_pct,
@@ -483,6 +569,7 @@ class Gold:
             FROM i LEFT JOIN l USING (betreiber, point_id)
             LEFT JOIN zuordnung z USING (betreiber, point_id)
             LEFT JOIN lp k USING (betreiber, point_id)
+            LEFT JOIN bz b USING (betreiber, point_id)
             ORDER BY i.betreiber, i.point_id""", self.part("tag_ladepunkt", "datum", d))
 
     def build_monat(self, monat: str) -> int:
@@ -490,19 +577,21 @@ class Gold:
         lvs = [p for k, p in self.parts("ladevorgaenge").items() if k.startswith(monat)]
         if not tage:
             return 0
-        lv_sql = (f"SELECT * FROM read_parquet({lst(lvs)})" if lvs else
+        lv_sql = (f"SELECT * RENAME (quelle AS betreiber) FROM read_parquet({lst(lvs)})" if lvs else
                   "SELECT NULL::VARCHAR betreiber, NULL::VARCHAR point_id, NULL::BOOLEAN plausibel, NULL::DOUBLE dauer_min WHERE false")
         return self.write(f"""
             WITH t AS (SELECT betreiber, point_id, any_value(master_id) master_id, bool_or(ist_statusquelle) ist_statusquelle,
+                              arg_max(betreiber_id, datum) betreiber_id, arg_max(betreiber_name, datum) betreiber_name,
                               any_value(ladepunkt_kategorie) ladepunkt_kategorie, any_value(current_type) current_type,
                               count(*) n_tage, sum(n_ladevorgaenge) n_ladevorgaenge, sum(n_unplausibel) n_unplausibel,
                               sum(ladezeit_h) ladezeit_h, sum(frei_s) frei_s, sum(belegt_s) belegt_s, sum(ladend_s) ladend_s,
                               sum(ausser_betrieb_s) ausser_betrieb_s, sum(unbekannt_s) unbekannt_s,
                               sum(erfasst_s) erfasst_s, sum(luecke_s) luecke_s, sum(tag_s) zeit_s
-                       FROM read_parquet({lst(tage)}) GROUP BY ALL),
+                       FROM (SELECT * RENAME (quelle AS betreiber) FROM read_parquet({lst(tage)})) GROUP BY ALL),
                  l AS (SELECT betreiber, point_id, avg(dauer_min) dauer_mittel_min, median(dauer_min) dauer_median_min
                        FROM ({lv_sql}) WHERE plausibel GROUP BY ALL)
-            SELECT '{monat}' monat, t.master_id, t.ist_statusquelle, t.betreiber, t.point_id, t.ladepunkt_kategorie,
+            SELECT '{monat}' monat, t.master_id, t.ist_statusquelle, t.betreiber quelle, t.point_id,
+                   t.betreiber_id, t.betreiber_name, t.ladepunkt_kategorie,
                    t.current_type, t.n_tage,
                    t.n_ladevorgaenge, t.n_unplausibel, l.dauer_mittel_min, l.dauer_median_min, t.ladezeit_h,
                    round(100 * t.belegt_s / nullif(t.frei_s + t.belegt_s, 0), 2) auslastung_pct,
@@ -538,8 +627,8 @@ class Gold:
                  alle AS (SELECT monat, master_id, 1 bestand, 0 zugang, 0 abgang FROM v
                           UNION ALL SELECT monat, master_id, 0, 1, 0 FROM zu
                           UNION ALL SELECT monat, master_id, 0, 0, 1 FROM ab)
-            SELECT m.monat_txt monat, m.stichtag, ma.betreiber, coalesce(ma.bundesland, 'unbekannt') bundesland,
-                   ma.ladepunkt_kategorie,
+            SELECT m.monat_txt monat, m.stichtag, ma.betreiber quelle, ma.betreiber_id, ma.betreiber_name,
+                   coalesce(ma.bundesland, 'unbekannt') bundesland, ma.ladepunkt_kategorie,
                    CAST(sum(a.bestand) AS INTEGER) ladepunkte,
                    CAST(coalesce(sum(a.bestand) FILTER (WHERE ma.current_type = 'ac'), 0) AS INTEGER) ac,
                    CAST(coalesce(sum(a.bestand) FILTER (WHERE ma.current_type = 'dc'), 0) AS INTEGER) dc,
@@ -550,13 +639,15 @@ class Gold:
                    CAST(coalesce(sum(a.bestand) FILTER (WHERE list_contains(string_split(ma.connectors, ','), 'domesticF')), 0) AS INTEGER) schuko,
                    CAST(sum(a.zugang) AS INTEGER) zugaenge, CAST(sum(a.abgang) AS INTEGER) abgaenge
             FROM alle a JOIN master ma USING (master_id) JOIN monate m USING (monat)
-            GROUP BY ALL ORDER BY 1, 3, 4, 5""", self.gold / "bestand_monat.parquet")
+            GROUP BY ALL ORDER BY monat, quelle, betreiber_name, betreiber_id, bundesland, ladepunkt_kategorie""",
+                          self.gold / "bestand_monat.parquet")
 
     def build_preis_monat(self) -> int:
         # Preis je realem Ladepunkt zum Stichtag (12 Uhr Ortszeit), aus Stammquelle, sonst Statusquelle
         self.q("""CREATE OR REPLACE TEMP TABLE pm_in AS
             SELECT row_number() OVER () id, b.monat, b.master_id, ma.betreiber, ma.point_id, ma.status_betreiber,
-                   ma.status_point_id, ma.ladepunkt_kategorie, m.stichtag t, TIME '12:00' t_tag
+                   ma.status_point_id, ma.betreiber_id, ma.betreiber_name, ma.ladepunkt_kategorie, m.stichtag t,
+                   TIME '12:00' t_tag
             FROM bestand_v b JOIN master ma USING (master_id) JOIN monate m USING (monat)""")
         self.preise_zu("(SELECT id, betreiber, point_id, t, t_tag FROM pm_in)", "pm_a")
         self.preise_zu("(SELECT id, status_betreiber betreiber, status_point_id point_id, t, t_tag FROM pm_in "
@@ -579,7 +670,7 @@ class Gold:
                     JOIN zuordnung z USING (betreiber, point_id)
                     JOIN monate m ON CAST(date_trunc('month', timezone('Europe/Berlin', w.gueltig_ab)) AS DATE) = m.monat
                     GROUP BY ALL),
-                 g AS (SELECT p.monat, p.betreiber, p.ladepunkt_kategorie, count(*) ladepunkte,
+                 g AS (SELECT p.monat, p.betreiber, p.betreiber_id, p.betreiber_name, p.ladepunkt_kategorie, count(*) ladepunkte,
                               count(*) FILTER (WHERE hat_preis) mit_preis,
                               median(kwh_preis) kwh_median, min(kwh_preis) kwh_min, max(kwh_preis) kwh_max,
                               round(100.0 * count(*) FILTER (WHERE minuten_preis > 0) / nullif(count(*) FILTER (WHERE hat_preis), 0), 1)
@@ -593,10 +684,11 @@ class Gold:
                                   tageszeit_anteil_pct,
                               CAST(coalesce(sum(w.n), 0) AS INTEGER) preisaenderungen
                        FROM p LEFT JOIN wechsel w USING (monat, master_id) GROUP BY ALL)
-            SELECT m.monat_txt monat, m.stichtag, g.* EXCLUDE (monat),
-                   g.kwh_median - lag(g.kwh_median) OVER (PARTITION BY g.betreiber, g.ladepunkt_kategorie ORDER BY g.monat)
-                       kwh_median_aenderung
-            FROM g JOIN monate m USING (monat) ORDER BY 1, g.betreiber, g.ladepunkt_kategorie""",
+            SELECT m.monat_txt monat, m.stichtag, g.* EXCLUDE (monat) RENAME (betreiber AS quelle),
+                   g.kwh_median - lag(g.kwh_median) OVER (PARTITION BY g.betreiber, g.betreiber_id, g.betreiber_name,
+                                                          g.ladepunkt_kategorie ORDER BY g.monat) kwh_median_aenderung
+            FROM g JOIN monate m USING (monat)
+            ORDER BY 1, g.betreiber, g.betreiber_name, g.betreiber_id, g.ladepunkt_kategorie""",
                           self.gold / "preis_monat.parquet")
 
     # ------------------------------------------------------------ Ablauf
