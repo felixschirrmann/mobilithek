@@ -1,0 +1,21 @@
+[Unit]
+Description=Mobilithek-Sammler (AFIR-Ladedaten)
+After=network-online.target
+Wants=network-online.target
+# startet erst, wenn Zertifikat und Passwort hinterlegt sind
+ConditionPathExists=/home/ubuntu/mobilithek/secrets/certificate.p12
+ConditionPathExists=/etc/credstore.encrypted/p12-password
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/mobilithek
+ExecStart=/home/ubuntu/mobilithek/.venv/bin/python etl/extract/collector.py
+# Passwort: verschlüsselt auf der Platte, systemd gibt es nur diesem Dienst
+LoadCredentialEncrypted=p12-password:/etc/credstore.encrypted/p12-password
+Restart=always
+RestartSec=30
+# eine Zeile je Abruf steht schon in db/1_bronze/abrufe/polls.csv
+StandardOutput=null
+
+[Install]
+WantedBy=multi-user.target

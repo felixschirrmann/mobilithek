@@ -1,0 +1,244 @@
+"""Tests für etl/transform/build_gold.py (künstliche Silver-Daten, je Regel ein Ladepunkt).
+
+    .venv\\Scripts\\python etl\\tests\\test_gold.py
+"""
+import shutil
+import sys
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import duckdb
+import pyarrow.parquet as pq
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "transform"))
+import build_gold as bg  # noqa: E402
+from schemas import DIM_LADEPUNKT, DIM_STANDORT, DIM_STATION, PREISE, STATUS_EVENTS, table  # noqa: E402
+
+
+def U(day, hh, mm=0, ss=0):
+    """UTC-Zeit am 29. (day=29) oder 30.11.2026."""
+    return datetime(2026, 11, day, hh, mm, ss, tzinfo=timezone.utc)
+
+
+ABOSTART = U(29, 12, 22)
+STAND = U(30, 10)
+CONFIG = """
+[[subscription]]
+name = "op_dyn"
+id = "1"
+kind = "dynamic"
+[[subscription]]
+name = "op_stat"
+id = "2"
+kind = "static"
+[[subscription]]
+name = "agg_dyn"
+id = "3"
+kind = "dynamic"
+aggregator = true
+[[subscription]]
+name = "agg_stat"
+id = "4"
+kind = "static"
+aggregator = true
+[[subscription]]
+name = "gap_dyn"
+id = "5"
+kind = "dynamic"
+[[subscription]]
+name = "gap_stat"
+id = "6"
+kind = "static"
+"""
+
+# Ladepunkte: (betreiber, point_id, evse_id, kW)
+POINTS = [("op", "A", "DE*OP*E1", 11), ("op", "B", "DE*OP*E2", 150), ("op", "C", "DE*OP*E3", 350),
+          ("op", "D", "DE*OP*E4", 50), ("op", "E", "DE*OP*E5", 300), ("agg", "A2", "de*op*e1", 11),
+          ("gap", "G", "DE*GP*E1", 22)]
+
+# Statusmeldungen: (betreiber, point_id, status, last_updated, fetched_utc oder None = lu + 1 min)
+EVENTS = [
+    ("op", "A", "available", U(29, 11), U(29, 12, 23)),       # Anfangszustand vor Abostart
+    ("op", "A", "charging", U(29, 14), None),
+    ("op", "A", "available", U(29, 14, 0, 30), None),        # 30-s-Unterbrechung -> überbrücken
+    ("op", "A", "charging", U(29, 14, 1), None),
+    ("op", "A", "available", U(29, 14, 45), None),
+    ("op", "A", "charging", U(30, 9, 59), STAND),            # setzt den Stand, läuft noch
+    ("op", "B", "occupied", U(29, 15), None),
+    ("op", "B", "available", U(29, 15, 1), None),            # 1 min -> zu kurz
+    ("op", "C", "charging", U(29, 10, 22), U(29, 12, 25)),   # lädt schon vor Abostart
+    ("op", "C", "available", U(29, 13, 22), None),
+    ("op", "D", "charging", U(29, 19), None),                # läuft noch
+    ("op", "E", "charging", U(29, 22, 30), None),            # 23:30 Ortszeit ...
+    ("op", "E", "available", U(29, 23, 30), None),           # ... bis 00:30 -> über Mitternacht
+    ("agg", "A2", "charging", U(29, 14), None),              # Dublette von A beim Sammelanbieter
+    ("agg", "A2", "available", U(29, 14, 45), None),
+    ("gap", "G", "charging", U(29, 13, 30), None),
+    ("gap", "G", "available", U(29, 17), None),              # Abruflücke 14-16 Uhr dazwischen
+]
+
+
+def make_fixture(root: Path):
+    silver, abrufe = root / "silver", root / "abrufe"
+    rows = []
+    for b, pid, status, lu, fetched in EVENTS:
+        rows.append({"sub": f"{b}_dyn", "betreiber": b, "fetched_utc": fetched or lu + timedelta(minutes=1),
+                     "source_file": "x", "publication_time": lu, "site_id": f"S{pid}", "station_id": f"T{pid}",
+                     "point_id": pid, "status": status, "status_kategorie": bg_kat(status), "last_updated": lu})
+    by_day = {}
+    for r in rows:
+        by_day.setdefault(r["last_updated"].date(), []).append(r)
+    for d, rs in by_day.items():
+        p = silver / "status_events" / f"datum={d.isoformat()}"
+        p.mkdir(parents=True)
+        pq.write_table(table(rs, STATUS_EVENTS), p / "part-20261130T100000-000001.parquet")
+
+    t_stat = U(29, 3)
+    base = lambda b: {"sub": f"{b}_stat", "betreiber": b, "fetched_utc": t_stat, "source_file": "x",
+                      "gueltig_von": t_stat, "gueltig_bis": None, "hash": "h"}
+    pq.write_table(table([{**base(b), "site_id": f"S{p}", "station_id": f"T{p}", "point_id": p, "evse_id": e,
+                           "current_type": "ac" if kw <= 22 else "dc", "max_power_kw": float(kw),
+                           "connectors": "iec62196T2" if kw <= 22 else "iec62196T2COMBO"} for b, p, e, kw in POINTS],
+                         DIM_LADEPUNKT), silver / "dim_ladepunkt.parquet")
+    pq.write_table(table([{**base(b), "site_id": f"S{p}", "station_id": f"T{p}"} for b, p, e, kw in POINTS], DIM_STATION),
+                   silver / "dim_station.parquet")
+    pq.write_table(table([{**base(b), "site_id": f"S{p}", "operator_name": b, "lat": 52.52, "lon": 13.40,
+                           "postcode": "10115", "city": "Berlin"} for b, p, e, kw in POINTS], DIM_STANDORT),
+                   silver / "dim_standort.parquet")
+    pr = lambda pid, typ, val, **kw: {"sub": "op_stat", "betreiber": "op", "fetched_utc": t_stat, "source_file": "x",
+                                      "quelle": "stat", "point_id": pid, "price_type": typ, "value": val,
+                                      "gueltig_ab": t_stat, **kw}
+    (silver / "preise").mkdir()
+    pq.write_table(table([
+        pr("A", "pricePerKWh", 0.59), pr("A", "pricePerMinute", 0.10, from_minute=240),
+        pr("B", "pricePerKWh", 0.40, time_from="09:00:00+01:00", time_to="22:00:00+01:00"),
+        pr("B", "pricePerKWh", 0.30, time_from="22:00:00+01:00", time_to="09:00:00+01:00"),
+    ], PREISE), silver / "preise" / "stat-20261129T030000.parquet")
+
+    abrufe.mkdir()
+    lines = ["ts_utc,name,http,bytes,ms,file,error"]
+    t = ABOSTART
+    while t <= STAND:
+        for abo in ("op_dyn", "agg_dyn", "gap_dyn"):
+            if abo == "gap_dyn" and U(29, 14) < t < U(29, 16):
+                continue
+            lines.append(f"{t.isoformat()},{abo},200,10,100,f,")
+        t += timedelta(minutes=5)
+    lines.append(f'{U(29, 13).isoformat()},op_dyn,,0,30000,,"ReadTimeout: x, y"')
+    (abrufe / "polls.csv").write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
+    (root / "config.toml").write_text(CONFIG, encoding="utf-8")
+    return silver, abrufe
+
+
+def bg_kat(status):
+    return {"available": "frei", "charging": "belegt", "occupied": "belegt"}.get(status, "unbekannt")
+
+
+def build(root: Path, gold: Path, rebuild=True, tage=3):
+    silver, abrufe = root / "silver", root / "abrufe"
+    bg.Gold(silver, abrufe, gold, root / "config.toml", log=lambda m: None).run(rebuild=rebuild, tage=tage)
+
+
+def rows(gold: Path, t: str, where="true", order="betreiber, point_id"):
+    """Zeilen als dicts; Zeitstempel als UTC ohne Zeitzone (Windows-Python hat keine Zeitzonen-Datenbank)."""
+    c = duckdb.connect()
+    c.execute("SET TimeZone = 'UTC'")
+    src = f"read_parquet('{(gold / t).as_posix()}')"
+    cols = [f'"{n}"::TIMESTAMP "{n}"' if ty == "TIMESTAMP WITH TIME ZONE" else f'"{n}"'
+            for n, ty, *_ in c.execute(f"DESCRIBE SELECT * FROM {src}").fetchall()]
+    cur = c.execute(f"SELECT {', '.join(cols)} FROM {src} WHERE {where} ORDER BY {order}")
+    names = [d[0] for d in cur.description]
+    return [dict(zip(names, r)) for r in cur.fetchall()]
+
+
+def run_all():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        make_fixture(root)
+        gold = root / "gold"
+        build(root, gold)
+        lv = {r["point_id"]: r for r in rows(gold, "ladevorgaenge/*/*.parquet")}
+
+        # Überbrückung: A lädt 14:00-14:45 mit 30-s-Unterbrechung -> ein Vorgang
+        a = [r for r in rows(gold, "ladevorgaenge/*/*.parquet", "point_id = 'A'", "beginn")]
+        assert len(a) == 2 and a[0]["dauer_min"] == 45 and a[0]["n_ueberbrueckt"] == 1 and a[0]["plausibel"]
+        assert a[1]["laeuft"] and a[1]["grund"] == "laeuft"  # 30.11. 9:59, noch offen
+        # Preis zum Beginn, Blockiergebühr getrennt
+        assert (a[0]["kwh_preis"], a[0]["blockier_preis"], a[0]["blockier_ab_min"]) == (0.59, 0.10, 240)
+        print("ok   Überbrückung, Preis, Blockiergebühr")
+
+        assert lv["B"]["grund"] == "zu_kurz" and not lv["B"]["plausibel"]
+        assert lv["B"]["kwh_preis"] == 0.40 and lv["B"]["tageszeitabhaengig"]  # 16 Uhr Ortszeit -> Tagpreis
+        print("ok   zu kurz, Tageszeitpreis")
+
+        c = lv["C"]
+        assert c["beginn_vor_abostart"] and c["dauer_min"] == 180 and c["plausibel"] and str(c["datum"]) == "2026-11-29"
+        print("ok   Beginn vor Abostart: echte Dauer")
+
+        assert lv["D"]["laeuft"] and lv["D"]["ende"] is None and lv["D"]["grund"] == "laeuft"
+        print("ok   laufender Vorgang")
+
+        e = lv["E"]
+        assert e["dauer_min"] == 60 and str(e["datum"]) == "2026-11-29" and e["plausibel"]
+        e_iv = rows(gold, "status_intervalle/*/*.parquet", "point_id = 'E' AND status = 'charging'", "von")
+        assert len(e_iv) == 2 and e_iv[0]["bis"] == e_iv[1]["von"] == U(29, 23).replace(tzinfo=None)  # an Mitternacht geteilt
+        print("ok   über Mitternacht")
+
+        assert lv["G"]["grund"] == "luecke" and lv["G"]["luecke_s"] > 0
+        lu = rows(gold, "abruf_luecken.parquet", order="von")
+        assert len(lu) == 1 and lu[0]["betreiber"] == "gap"
+        print("ok   Abruflücke")
+
+        # Dubletten: eine Zeile je EVSE-ID, Betreiber vor Sammelanbieter, Statusquelle = Betreiber
+        m = rows(gold, "ladepunkt_master.parquet", order="master_id")
+        assert len(m) == 6 and next(r for r in m if r["master_id"] == "DEOPE1")["betreiber"] == "op"
+        z = {r["point_id"]: r for r in rows(gold, "ladepunkt_zuordnung.parquet")}
+        assert z["A"]["ist_statusquelle"] and not z["A2"]["ist_statusquelle"] and z["A2"]["master_id"] == "DEOPE1"
+        assert lv["A2"]["ist_statusquelle"] is False and a[0]["ist_statusquelle"]
+        assert all(r["bundesland"] == "Berlin" and r["kreis_id"] == "DE300" for r in m)
+        print("ok   Dubletten, Statusquelle, Bundesland")
+
+        kat = {r["point_id"]: r["ladepunkt_kategorie"] for r in m}
+        assert kat == {"A": "Normalladepunkt (bis 22 kW)", "B": "HPC 150-299 kW", "C": "HPC ab 350 kW",
+                       "D": "Schnellladepunkt (über 22 bis 149 kW)", "E": "HPC 300-349 kW",
+                       "G": "Normalladepunkt (bis 22 kW)"}
+        for t in ("ladevorgaenge/*/*.parquet", "status_intervalle/*/*.parquet", "tag_ladepunkt/*/*.parquet",
+                  "monat_ladepunkt/*/*.parquet", "bestand_monat.parquet", "preis_monat.parquet",
+                  "ladepunkt_zuordnung.parquet"):
+            assert all(r["ladepunkt_kategorie"] for r in rows(gold, t, order="1")), t
+        print("ok   Ladepunkt-Kategorie in allen Tabellen")
+
+        # Tageswerte: A am 29.11. (ab 13:22 Ortszeit erfasst): 1 Vorgang; Abdeckung < 100 %, 30.11. offen
+        t = {(str(r["datum"]), r["point_id"]): r for r in rows(gold, "tag_ladepunkt/*/*.parquet")}
+        ta = t[("2026-11-29", "A")]
+        assert ta["n_ladevorgaenge"] == 1 and ta["tag_abgeschlossen"] and 40 < ta["abdeckung_pct"] < 45
+        assert not t[("2026-11-30", "A")]["tag_abgeschlossen"] and t[("2026-11-30", "A")]["abdeckung_pct"] == 100
+        mo = {r["point_id"]: r for r in rows(gold, "monat_ladepunkt/*/*.parquet")}
+        assert mo["A"]["n_ladevorgaenge"] == 1 and mo["E"]["n_ladevorgaenge"] == 1
+        print("ok   Tag- und Monatswerte")
+
+        b = rows(gold, "bestand_monat.parquet", order="ladepunkt_kategorie")
+        assert sum(r["ladepunkte"] for r in b) == 6 and sum(r["dc"] for r in b) == 4
+        p = {(r["betreiber"], r["ladepunkt_kategorie"]): r for r in rows(gold, "preis_monat.parquet", order="1")}
+        assert p[("op", "Normalladepunkt (bis 22 kW)")]["kwh_median"] == 0.59
+        assert p[("op", "HPC 150-299 kW")]["kwh_median"] == 0.40  # Stichtag 12 Uhr -> Tagpreis
+        print("ok   bestand_monat, preis_monat")
+
+        # Laufender Betrieb (nur letzte Tage) liefert dasselbe wie der Neuaufbau
+        key = {"ladevorgaenge": "betreiber, point_id, beginn", "status_intervalle": "betreiber, point_id, von",
+               "tag_ladepunkt": "betreiber, point_id, datum"}
+        snap = {t: rows(gold, f"{t}/*/*.parquet", order=o) for t, o in key.items()}
+        build(root, gold, rebuild=False, tage=1)
+        build(root, gold, rebuild=False, tage=3)
+        for t, before in snap.items():
+            now = rows(gold, f"{t}/*/*.parquet", order=key[t])
+            assert now == before, (t, [(x, y) for x, y in zip(before, now) if x != y][:2], len(before), len(now))
+        shutil.rmtree(gold / "ladevorgaenge" / "datum=2026-11-30")  # fehlender Tag wird nachgerechnet
+        build(root, gold, rebuild=False, tage=1)
+        assert rows(gold, "ladevorgaenge/*/*.parquet", order=key["ladevorgaenge"]) == snap["ladevorgaenge"]
+        print("ok   inkrementell = Neuaufbau")
+
+
+if __name__ == "__main__":
+    run_all()

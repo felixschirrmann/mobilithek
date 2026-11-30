@@ -1,0 +1,401 @@
+nuts_id,kreis,bundesland_id,bundesland
+DE111,"Stuttgart, Stadtkreis",DE1,Baden-Württemberg
+DE112,Böblingen,DE1,Baden-Württemberg
+DE113,Esslingen,DE1,Baden-Württemberg
+DE114,Göppingen,DE1,Baden-Württemberg
+DE115,Ludwigsburg,DE1,Baden-Württemberg
+DE116,Rems-Murr-Kreis,DE1,Baden-Württemberg
+DE117,"Heilbronn, Stadtkreis",DE1,Baden-Württemberg
+DE118,"Heilbronn, Landkreis",DE1,Baden-Württemberg
+DE119,Hohenlohekreis,DE1,Baden-Württemberg
+DE11A,Schwäbisch Hall,DE1,Baden-Württemberg
+DE11B,Main-Tauber-Kreis,DE1,Baden-Württemberg
+DE11C,Heidenheim,DE1,Baden-Württemberg
+DE11D,Ostalbkreis,DE1,Baden-Württemberg
+DE121,"Baden-Baden, Stadtkreis",DE1,Baden-Württemberg
+DE122,"Karlsruhe, Stadtkreis",DE1,Baden-Württemberg
+DE123,"Karlsruhe, Landkreis",DE1,Baden-Württemberg
+DE124,Rastatt,DE1,Baden-Württemberg
+DE125,"Heidelberg, Stadtkreis",DE1,Baden-Württemberg
+DE126,"Mannheim, Stadtkreis",DE1,Baden-Württemberg
+DE127,Neckar-Odenwald-Kreis,DE1,Baden-Württemberg
+DE128,Rhein-Neckar-Kreis,DE1,Baden-Württemberg
+DE129,"Pforzheim, Stadtkreis",DE1,Baden-Württemberg
+DE12A,Calw,DE1,Baden-Württemberg
+DE12B,Enzkreis,DE1,Baden-Württemberg
+DE12C,Freudenstadt,DE1,Baden-Württemberg
+DE131,"Freiburg im Breisgau, Stadtkreis",DE1,Baden-Württemberg
+DE132,Breisgau-Hochschwarzwald,DE1,Baden-Württemberg
+DE133,Emmendingen,DE1,Baden-Württemberg
+DE134,Ortenaukreis,DE1,Baden-Württemberg
+DE135,Rottweil,DE1,Baden-Württemberg
+DE136,Schwarzwald-Baar-Kreis,DE1,Baden-Württemberg
+DE137,Tuttlingen,DE1,Baden-Württemberg
+DE138,Konstanz,DE1,Baden-Württemberg
+DE139,Lörrach,DE1,Baden-Württemberg
+DE13A,Waldshut,DE1,Baden-Württemberg
+DE141,Reutlingen,DE1,Baden-Württemberg
+DE142,"Tübingen, Landkreis",DE1,Baden-Württemberg
+DE143,Zollernalbkreis,DE1,Baden-Württemberg
+DE144,"Ulm, Stadtkreis",DE1,Baden-Württemberg
+DE145,Alb-Donau-Kreis,DE1,Baden-Württemberg
+DE146,Biberach,DE1,Baden-Württemberg
+DE147,Bodenseekreis,DE1,Baden-Württemberg
+DE148,Ravensburg,DE1,Baden-Württemberg
+DE149,Sigmaringen,DE1,Baden-Württemberg
+DE211,"Ingolstadt, Kreisfreie Stadt",DE2,Bayern
+DE212,"München, Kreisfreie Stadt",DE2,Bayern
+DE213,"Rosenheim, Kreisfreie Stadt",DE2,Bayern
+DE214,Altötting,DE2,Bayern
+DE215,Berchtesgadener Land,DE2,Bayern
+DE216,Bad Tölz-Wolfratshausen,DE2,Bayern
+DE217,Dachau,DE2,Bayern
+DE218,Ebersberg,DE2,Bayern
+DE219,Eichstätt,DE2,Bayern
+DE21A,Erding,DE2,Bayern
+DE21B,Freising,DE2,Bayern
+DE21C,Fürstenfeldbruck,DE2,Bayern
+DE21D,Garmisch-Partenkirchen,DE2,Bayern
+DE21E,Landsberg am Lech,DE2,Bayern
+DE21F,Miesbach,DE2,Bayern
+DE21G,Mühldorf a. Inn,DE2,Bayern
+DE21H,"München, Landkreis",DE2,Bayern
+DE21I,Neuburg-Schrobenhausen,DE2,Bayern
+DE21J,Pfaffenhofen a. d. Ilm,DE2,Bayern
+DE21K,"Rosenheim, Landkreis",DE2,Bayern
+DE21L,Starnberg,DE2,Bayern
+DE21M,Traunstein,DE2,Bayern
+DE21N,Weilheim-Schongau,DE2,Bayern
+DE221,"Landshut, Kreisfreie Stadt",DE2,Bayern
+DE222,"Passau, Kreisfreie Stadt",DE2,Bayern
+DE223,"Straubing, Kreisfreie Stadt",DE2,Bayern
+DE224,Deggendorf,DE2,Bayern
+DE225,Freyung-Grafenau,DE2,Bayern
+DE226,Kelheim,DE2,Bayern
+DE227,"Landshut, Landkreis",DE2,Bayern
+DE228,"Passau, Landkreis",DE2,Bayern
+DE229,Regen,DE2,Bayern
+DE22A,Rottal-Inn,DE2,Bayern
+DE22B,Straubing-Bogen,DE2,Bayern
+DE22C,Dingolfing-Landau,DE2,Bayern
+DE231,"Amberg, Kreisfreie Stadt",DE2,Bayern
+DE232,"Regensburg, Kreisfreie Stadt",DE2,Bayern
+DE233,"Weiden i. d. Opf, Kreisfreie Stadt",DE2,Bayern
+DE234,Amberg-Sulzbach,DE2,Bayern
+DE235,Cham,DE2,Bayern
+DE236,Neumarkt i. d. OPf.,DE2,Bayern
+DE237,Neustadt a. d. Waldnaab,DE2,Bayern
+DE238,"Regensburg, Landkreis",DE2,Bayern
+DE239,Schwandorf,DE2,Bayern
+DE23A,Tirschenreuth,DE2,Bayern
+DE241,"Bamberg, Kreisfreie Stadt",DE2,Bayern
+DE242,"Bayreuth, Kreisfreie Stadt",DE2,Bayern
+DE243,"Coburg, Kreisfreie Stadt",DE2,Bayern
+DE244,"Hof, Kreisfreie Stadt",DE2,Bayern
+DE245,"Bamberg, Landkreis",DE2,Bayern
+DE246,"Bayreuth, Landkreis",DE2,Bayern
+DE247,"Coburg, Landkreis",DE2,Bayern
+DE248,Forchheim,DE2,Bayern
+DE249,"Hof, Landkreis",DE2,Bayern
+DE24A,Kronach,DE2,Bayern
+DE24B,Kulmbach,DE2,Bayern
+DE24C,Lichtenfels,DE2,Bayern
+DE24D,Wunsiedel i. Fichtelgebirge,DE2,Bayern
+DE251,"Ansbach, Kreisfreie Stadt",DE2,Bayern
+DE252,"Erlangen, Kreisfreie Stadt",DE2,Bayern
+DE253,"Fürth, Kreisfreie Stadt",DE2,Bayern
+DE254,"Nürnberg, Kreisfreie Stadt",DE2,Bayern
+DE255,"Schwabach, Kreisfreie Stadt",DE2,Bayern
+DE256,"Ansbach, Landkreis",DE2,Bayern
+DE257,Erlangen-Höchstadt,DE2,Bayern
+DE258,"Fürth, Landkreis",DE2,Bayern
+DE259,Nürnberger Land,DE2,Bayern
+DE25A,Neustadt a. d. Aisch-Bad Windsheim,DE2,Bayern
+DE25B,Roth,DE2,Bayern
+DE25C,Weißenburg-Gunzenhausen,DE2,Bayern
+DE261,"Aschaffenburg, Kreisfreie Stadt",DE2,Bayern
+DE262,"Schweinfurt, Kreisfreie Stadt",DE2,Bayern
+DE263,"Würzburg, Kreisfreie Stadt",DE2,Bayern
+DE264,"Aschaffenburg, Landkreis",DE2,Bayern
+DE265,Bad Kissingen,DE2,Bayern
+DE266,Rhön-Grabfeld,DE2,Bayern
+DE267,Haßberge,DE2,Bayern
+DE268,Kitzingen,DE2,Bayern
+DE269,Miltenberg,DE2,Bayern
+DE26A,Main-Spessart,DE2,Bayern
+DE26B,"Schweinfurt, Landkreis",DE2,Bayern
+DE26C,"Würzburg, Landkreis",DE2,Bayern
+DE271,"Augsburg, Kreisfreie Stadt",DE2,Bayern
+DE272,"Kaufbeuren, Kreisfreie Stadt",DE2,Bayern
+DE273,"Kempten (Allgäu), Kreisfreie Stadt",DE2,Bayern
+DE274,"Memmingen, Kreisfreie Stadt",DE2,Bayern
+DE275,Aichach-Friedberg,DE2,Bayern
+DE276,"Augsburg, Landkreis",DE2,Bayern
+DE277,Dillingen a.d. Donau,DE2,Bayern
+DE278,Günzburg,DE2,Bayern
+DE279,Neu-Ulm,DE2,Bayern
+DE27A,Lindau (Bodensee),DE2,Bayern
+DE27B,Ostallgäu,DE2,Bayern
+DE27C,Unterallgäu,DE2,Bayern
+DE27D,Donau-Ries,DE2,Bayern
+DE27E,Oberallgäu,DE2,Bayern
+DE300,Berlin,DE3,Berlin
+DE401,"Brandenburg an der Havel, Kreisfreie Stadt",DE4,Brandenburg
+DE402,"Cottbus, Kreisfreie Stadt",DE4,Brandenburg
+DE403,"Frankfurt (Oder), Kreisfreie Stadt",DE4,Brandenburg
+DE404,"Potsdam, Kreisfreie Stadt",DE4,Brandenburg
+DE405,Barnim,DE4,Brandenburg
+DE406,Dahme-Spreewald,DE4,Brandenburg
+DE407,Elbe-Elster,DE4,Brandenburg
+DE408,Havelland,DE4,Brandenburg
+DE409,Märkisch-Oderland,DE4,Brandenburg
+DE40A,Oberhavel,DE4,Brandenburg
+DE40B,Oberspreewald-Lausitz,DE4,Brandenburg
+DE40C,Oder-Spree,DE4,Brandenburg
+DE40D,Ostprignitz-Ruppin,DE4,Brandenburg
+DE40E,Potsdam-Mittelmark,DE4,Brandenburg
+DE40F,Prignitz,DE4,Brandenburg
+DE40G,Spree-Neiße,DE4,Brandenburg
+DE40H,Teltow-Fläming,DE4,Brandenburg
+DE40I,Uckermark,DE4,Brandenburg
+DE501,"Bremen, Kreisfreie Stadt",DE5,Bremen
+DE502,"Bremerhaven, Kreisfreie Stadt",DE5,Bremen
+DE600,Hamburg,DE6,Hamburg
+DE711,"Darmstadt, Kreisfreie Stadt",DE7,Hessen
+DE712,"Frankfurt am Main, Kreisfreie Stadt",DE7,Hessen
+DE713,"Offenbach am Main, Kreisfreie Stadt",DE7,Hessen
+DE714,"Wiesbaden, Kreisfreie Stadt",DE7,Hessen
+DE715,Bergstraße,DE7,Hessen
+DE716,Darmstadt-Dieburg,DE7,Hessen
+DE717,Groß-Gerau,DE7,Hessen
+DE718,Hochtaunuskreis,DE7,Hessen
+DE719,Main-Kinzig-Kreis,DE7,Hessen
+DE71A,Main-Taunus-Kreis,DE7,Hessen
+DE71B,Odenwaldkreis,DE7,Hessen
+DE71C,"Offenbach, Landkreis",DE7,Hessen
+DE71D,Rheingau-Taunus-Kreis,DE7,Hessen
+DE71E,Wetteraukreis,DE7,Hessen
+DE721,"Gießen, Landkreis",DE7,Hessen
+DE722,Lahn-Dill-Kreis,DE7,Hessen
+DE723,Limburg-Weilburg,DE7,Hessen
+DE724,Marburg-Biedenkopf,DE7,Hessen
+DE725,Vogelsbergkreis,DE7,Hessen
+DE731,"Kassel, Kreisfreie Stadt",DE7,Hessen
+DE732,Fulda,DE7,Hessen
+DE733,Hersfeld-Rotenburg,DE7,Hessen
+DE734,"Kassel, Landkreis",DE7,Hessen
+DE735,Schwalm-Eder-Kreis,DE7,Hessen
+DE736,Waldeck-Frankenberg,DE7,Hessen
+DE737,Werra-Meißner-Kreis,DE7,Hessen
+DE803,"Rostock, Kreisfreie Stadt",DE8,Mecklenburg-Vorpommern
+DE804,"Schwerin, Kreisfreie Stadt",DE8,Mecklenburg-Vorpommern
+DE80J,Mecklenburgische Seenplatte,DE8,Mecklenburg-Vorpommern
+DE80K,Landkreis Rostock,DE8,Mecklenburg-Vorpommern
+DE80L,Vorpommern-Rügen,DE8,Mecklenburg-Vorpommern
+DE80M,Nordwestmecklenburg,DE8,Mecklenburg-Vorpommern
+DE80N,Vorpommern-Greifswald,DE8,Mecklenburg-Vorpommern
+DE80O,Ludwigslust-Parchim,DE8,Mecklenburg-Vorpommern
+DE911,"Braunschweig, Kreisfreie Stadt",DE9,Niedersachsen
+DE912,"Salzgitter, Kreisfreie Stadt",DE9,Niedersachsen
+DE913,"Wolfsburg, Kreisfreie Stadt",DE9,Niedersachsen
+DE914,Gifhorn,DE9,Niedersachsen
+DE916,Goslar,DE9,Niedersachsen
+DE917,Helmstedt,DE9,Niedersachsen
+DE918,Northeim,DE9,Niedersachsen
+DE91A,Peine,DE9,Niedersachsen
+DE91B,Wolfenbüttel,DE9,Niedersachsen
+DE91C,Göttingen,DE9,Niedersachsen
+DE922,Diepholz,DE9,Niedersachsen
+DE923,Hameln-Pyrmont,DE9,Niedersachsen
+DE925,Hildesheim,DE9,Niedersachsen
+DE926,Holzminden,DE9,Niedersachsen
+DE927,Nienburg (Weser),DE9,Niedersachsen
+DE928,Schaumburg,DE9,Niedersachsen
+DE929,Region Hannover,DE9,Niedersachsen
+DE931,Celle,DE9,Niedersachsen
+DE932,Cuxhaven,DE9,Niedersachsen
+DE933,Harburg,DE9,Niedersachsen
+DE934,Lüchow-Dannenberg,DE9,Niedersachsen
+DE935,"Lüneburg, Landkreis",DE9,Niedersachsen
+DE936,Osterholz,DE9,Niedersachsen
+DE937,Rotenburg (Wümme),DE9,Niedersachsen
+DE938,Heidekreis,DE9,Niedersachsen
+DE939,Stade,DE9,Niedersachsen
+DE93A,Uelzen,DE9,Niedersachsen
+DE93B,Verden,DE9,Niedersachsen
+DE941,"Delmenhorst, Kreisfreie Stadt",DE9,Niedersachsen
+DE942,"Emden, Kreisfreie Stadt",DE9,Niedersachsen
+DE943,"Oldenburg (Oldenburg), Kreisfreie Stadt",DE9,Niedersachsen
+DE944,"Osnabrück, Kreisfreie Stadt",DE9,Niedersachsen
+DE945,"Wilhelmshaven, Kreisfreie Stadt",DE9,Niedersachsen
+DE946,Ammerland,DE9,Niedersachsen
+DE947,Aurich,DE9,Niedersachsen
+DE948,Cloppenburg,DE9,Niedersachsen
+DE949,Emsland,DE9,Niedersachsen
+DE94A,Friesland (DE),DE9,Niedersachsen
+DE94B,Grafschaft Bentheim,DE9,Niedersachsen
+DE94C,Leer,DE9,Niedersachsen
+DE94D,"Oldenburg, Landkreis",DE9,Niedersachsen
+DE94E,"Osnabrück, Landkreis",DE9,Niedersachsen
+DE94F,Vechta,DE9,Niedersachsen
+DE94G,Wesermarsch,DE9,Niedersachsen
+DE94H,Wittmund,DE9,Niedersachsen
+DEA11,"Düsseldorf, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA12,"Duisburg, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA13,"Essen, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA14,"Krefeld, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA15,"Mönchengladbach, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA16,"Mülheim an der Ruhr, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA17,"Oberhausen, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA18,"Remscheid, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA19,"Solingen, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA1A,"Wuppertal, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA1B,Kleve,DEA,Nordrhein-Westfalen
+DEA1C,Mettmann,DEA,Nordrhein-Westfalen
+DEA1D,Rhein-Kreis Neuss,DEA,Nordrhein-Westfalen
+DEA1E,Viersen,DEA,Nordrhein-Westfalen
+DEA1F,Wesel,DEA,Nordrhein-Westfalen
+DEA22,"Bonn, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA23,"Köln, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA24,"Leverkusen, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA26,Düren,DEA,Nordrhein-Westfalen
+DEA27,Rhein-Erft-Kreis,DEA,Nordrhein-Westfalen
+DEA28,Euskirchen,DEA,Nordrhein-Westfalen
+DEA29,Heinsberg,DEA,Nordrhein-Westfalen
+DEA2A,Oberbergischer Kreis,DEA,Nordrhein-Westfalen
+DEA2B,Rheinisch-Bergischer Kreis,DEA,Nordrhein-Westfalen
+DEA2C,Rhein-Sieg-Kreis,DEA,Nordrhein-Westfalen
+DEA2D,Städteregion Aachen,DEA,Nordrhein-Westfalen
+DEA31,"Bottrop, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA32,"Gelsenkirchen, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA33,"Münster, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA34,Borken,DEA,Nordrhein-Westfalen
+DEA35,Coesfeld,DEA,Nordrhein-Westfalen
+DEA36,Recklinghausen,DEA,Nordrhein-Westfalen
+DEA37,Steinfurt,DEA,Nordrhein-Westfalen
+DEA38,Warendorf,DEA,Nordrhein-Westfalen
+DEA41,"Bielefeld, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA42,Gütersloh,DEA,Nordrhein-Westfalen
+DEA43,Herford,DEA,Nordrhein-Westfalen
+DEA44,Höxter,DEA,Nordrhein-Westfalen
+DEA45,Lippe,DEA,Nordrhein-Westfalen
+DEA46,Minden-Lübbecke,DEA,Nordrhein-Westfalen
+DEA47,Paderborn,DEA,Nordrhein-Westfalen
+DEA51,"Bochum, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA52,"Dortmund, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA53,"Hagen, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA54,"Hamm, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA55,"Herne, Kreisfreie Stadt",DEA,Nordrhein-Westfalen
+DEA56,Ennepe-Ruhr-Kreis,DEA,Nordrhein-Westfalen
+DEA57,Hochsauerlandkreis,DEA,Nordrhein-Westfalen
+DEA58,Märkischer Kreis,DEA,Nordrhein-Westfalen
+DEA59,Olpe,DEA,Nordrhein-Westfalen
+DEA5A,Siegen-Wittgenstein,DEA,Nordrhein-Westfalen
+DEA5B,Soest,DEA,Nordrhein-Westfalen
+DEA5C,Unna,DEA,Nordrhein-Westfalen
+DEB11,"Koblenz, Kreisfreie Stadt",DEB,Rheinland-Pfalz
+DEB12,Ahrweiler,DEB,Rheinland-Pfalz
+DEB13,Altenkirchen (Westerwald),DEB,Rheinland-Pfalz
+DEB14,Bad Kreuznach,DEB,Rheinland-Pfalz
+DEB15,Birkenfeld,DEB,Rheinland-Pfalz
+DEB17,Mayen-Koblenz,DEB,Rheinland-Pfalz
+DEB18,Neuwied,DEB,Rheinland-Pfalz
+DEB1A,Rhein-Lahn-Kreis,DEB,Rheinland-Pfalz
+DEB1B,Westerwaldkreis,DEB,Rheinland-Pfalz
+DEB1C,Cochem-Zell,DEB,Rheinland-Pfalz
+DEB1D,Rhein-Hunsrück-Kreis,DEB,Rheinland-Pfalz
+DEB21,"Trier, Kreisfreie Stadt",DEB,Rheinland-Pfalz
+DEB22,Bernkastel-Wittlich,DEB,Rheinland-Pfalz
+DEB23,Eifelkreis Bitburg-Prüm,DEB,Rheinland-Pfalz
+DEB24,Vulkaneifel,DEB,Rheinland-Pfalz
+DEB25,Trier-Saarburg,DEB,Rheinland-Pfalz
+DEB31,"Frankenthal (Pfalz), Kreisfreie Stadt",DEB,Rheinland-Pfalz
+DEB32,"Kaiserslautern, Kreisfreie Stadt",DEB,Rheinland-Pfalz
+DEB33,"Landau in der Pfalz, Kreisfreie Stadt",DEB,Rheinland-Pfalz
+DEB34,"Ludwigshafen am Rhein, Kreisfreie Stadt",DEB,Rheinland-Pfalz
+DEB35,"Mainz, Kreisfreie Stadt",DEB,Rheinland-Pfalz
+DEB36,"Neustadt an der Weinstraße, Kreisfreie Stadt",DEB,Rheinland-Pfalz
+DEB37,"Pirmasens, Kreisfreie Stadt",DEB,Rheinland-Pfalz
+DEB38,"Speyer, Kreisfreie Stadt",DEB,Rheinland-Pfalz
+DEB39,"Worms, Kreisfreie Stadt",DEB,Rheinland-Pfalz
+DEB3A,"Zweibrücken, Kreisfreie Stadt",DEB,Rheinland-Pfalz
+DEB3B,Alzey-Worms,DEB,Rheinland-Pfalz
+DEB3C,Bad Dürkheim,DEB,Rheinland-Pfalz
+DEB3D,Donnersbergkreis,DEB,Rheinland-Pfalz
+DEB3E,Germersheim,DEB,Rheinland-Pfalz
+DEB3F,"Kaiserslautern, Landkreis",DEB,Rheinland-Pfalz
+DEB3G,Kusel,DEB,Rheinland-Pfalz
+DEB3H,Südliche Weinstraße,DEB,Rheinland-Pfalz
+DEB3I,Rhein-Pfalz-Kreis,DEB,Rheinland-Pfalz
+DEB3J,Mainz-Bingen,DEB,Rheinland-Pfalz
+DEB3K,Südwestpfalz,DEB,Rheinland-Pfalz
+DEC01,Regionalverband Saarbrücken,DEC,Saarland
+DEC02,Merzig-Wadern,DEC,Saarland
+DEC03,Neunkirchen,DEC,Saarland
+DEC04,Saarlouis,DEC,Saarland
+DEC05,Saarpfalz-Kreis,DEC,Saarland
+DEC06,St. Wendel,DEC,Saarland
+DED21,"Dresden, Kreisfreie Stadt",DED,Sachsen
+DED2C,Bautzen,DED,Sachsen
+DED2D,Görlitz,DED,Sachsen
+DED2E,Meißen,DED,Sachsen
+DED2F,Sächsische Schweiz-Osterzgebirge,DED,Sachsen
+DED41,"Chemnitz, Kreisfreie Stadt",DED,Sachsen
+DED42,Erzgebirgskreis,DED,Sachsen
+DED43,Mittelsachsen,DED,Sachsen
+DED44,Vogtlandkreis,DED,Sachsen
+DED45,Zwickau,DED,Sachsen
+DED51,"Leipzig, Kreisfreie Stadt",DED,Sachsen
+DED52,Leipzig,DED,Sachsen
+DED53,Nordsachsen,DED,Sachsen
+DEE01,"Dessau-Roßlau, Kreisfreie Stadt",DEE,Sachsen-Anhalt
+DEE02,"Halle (Saale), Kreisfreie Stadt",DEE,Sachsen-Anhalt
+DEE03,"Magdeburg, Kreisfreie Stadt",DEE,Sachsen-Anhalt
+DEE04,Altmarkkreis Salzwedel,DEE,Sachsen-Anhalt
+DEE05,Anhalt-Bitterfeld,DEE,Sachsen-Anhalt
+DEE06,Jerichower Land,DEE,Sachsen-Anhalt
+DEE07,Börde,DEE,Sachsen-Anhalt
+DEE08,Burgenlandkreis,DEE,Sachsen-Anhalt
+DEE09,Harz,DEE,Sachsen-Anhalt
+DEE0A,Mansfeld-Südharz,DEE,Sachsen-Anhalt
+DEE0B,Saalekreis,DEE,Sachsen-Anhalt
+DEE0C,Salzlandkreis,DEE,Sachsen-Anhalt
+DEE0D,Stendal,DEE,Sachsen-Anhalt
+DEE0E,Wittenberg,DEE,Sachsen-Anhalt
+DEF01,"Flensburg, Kreisfreie Stadt",DEF,Schleswig-Holstein
+DEF02,"Kiel, Kreisfreie Stadt",DEF,Schleswig-Holstein
+DEF03,"Lübeck, Kreisfreie Stadt",DEF,Schleswig-Holstein
+DEF04,"Neumünster, Kreisfreie Stadt",DEF,Schleswig-Holstein
+DEF05,Dithmarschen,DEF,Schleswig-Holstein
+DEF06,Herzogtum Lauenburg,DEF,Schleswig-Holstein
+DEF07,Nordfriesland,DEF,Schleswig-Holstein
+DEF08,Ostholstein,DEF,Schleswig-Holstein
+DEF09,Pinneberg,DEF,Schleswig-Holstein
+DEF0A,Plön,DEF,Schleswig-Holstein
+DEF0B,Rendsburg-Eckernförde,DEF,Schleswig-Holstein
+DEF0C,Schleswig-Flensburg,DEF,Schleswig-Holstein
+DEF0D,Segeberg,DEF,Schleswig-Holstein
+DEF0E,Steinburg,DEF,Schleswig-Holstein
+DEF0F,Stormarn,DEF,Schleswig-Holstein
+DEG01,"Erfurt, Kreisfreie Stadt",DEG,Thüringen
+DEG02,"Gera, Kreisfreie Stadt",DEG,Thüringen
+DEG03,"Jena, Kreisfreie Stadt",DEG,Thüringen
+DEG05,"Weimar, Kreisfreie Stadt",DEG,Thüringen
+DEG06,Eichsfeld,DEG,Thüringen
+DEG07,Nordhausen,DEG,Thüringen
+DEG09,Unstrut-Hainich-Kreis,DEG,Thüringen
+DEG0A,Kyffhäuserkreis,DEG,Thüringen
+DEG0C,Gotha,DEG,Thüringen
+DEG0D,Sömmerda,DEG,Thüringen
+DEG0E,Hildburghausen,DEG,Thüringen
+DEG0G,Weimarer Land,DEG,Thüringen
+DEG0J,Saale-Holzland-Kreis,DEG,Thüringen
+DEG0K,Saale-Orla-Kreis,DEG,Thüringen
+DEG0L,Greiz,DEG,Thüringen
+DEG0M,Altenburger Land,DEG,Thüringen
+DEG0Q,Schmalkalden-Meiningen,DEG,Thüringen
+DEG0R,Wartburgkreis,DEG,Thüringen
+DEG0S,"Suhl, Kreisfreie Stadt",DEG,Thüringen
+DEG0T,Ilm-Kreis,DEG,Thüringen
+DEG0U,Saalfeld-Rudolstadt,DEG,Thüringen
+DEG0V,Sonneberg,DEG,Thüringen

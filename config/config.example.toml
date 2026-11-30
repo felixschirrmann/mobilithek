@@ -1,0 +1,26 @@
+# Kopie als config/config.toml speichern und anpassen.
+
+[client]
+# Pfad zum Mobilithek-Maschinenzertifikat (PKCS#12)
+certificate = "secrets/certificate.p12"
+# Passwort NICHT hier eintragen: scripts/setup_passwort.ps1 legt es verschluesselt in secrets/ ab.
+
+# Abruf-URL. {id} wird durch die Subscription-ID ersetzt.
+url_template = "https://mobilithek.info:8443/mobilithek/api/v1.0/subscription?subscriptionID={id}"
+timeout_seconds = 30
+parallel = 16          # gleichzeitige Abrufe
+max_per_run = 30       # hoechstens so viele Pakete je Abo und Lauf
+drain_seconds = 45     # danach keine weiteren Pakete mehr in diesem Lauf
+
+# Ein Block pro Abonnement. name = kurzer Ordnername (ohne Leerzeichen).
+# kind = "dynamic" (Status/Preise) oder "static" (Stammdaten)
+
+[[subscription]]
+name = "evry_dyn"
+id = "HIER_SUBSCRIPTION_ID"
+kind = "dynamic"
+
+# [[subscription]]
+# name = "evry_stat"
+# id = "HIER_SUBSCRIPTION_ID"
+# kind = "static"
