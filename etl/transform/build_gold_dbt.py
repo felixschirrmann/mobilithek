@@ -10,8 +10,12 @@ Ablauf
   4. dbt build der tagesweisen Modelle (tag:tagesweise) in Blöcken zu 7 Tagen
   5. Nur wenn alles gebaut und getestet ist: Gold-Tabellen (Modelle mit meta.export) als Parquet schreiben –
      je Datei erst *.tmp, dann umbenannt, damit Leser und Abgleich nie eine halbe Datei sehen. Partitionierte
-     Tabellen nur ab dem ersten Tag, der seit dem letzten erfolgreichen Export neu gerechnet wurde.
+     Tabellen nur ab dem ersten Tag, der seit dem letzten erfolgreichen Export neu gerechnet wurde – oder
+     früher, wenn im Zielordner eine Partition fehlt (gelöscht, neuer Zielordner).
+  6. Doku (dbt docs als eine HTML-Datei) nach <gold>/_doku/gold_doku.html, höchstens einmal am Tag oder nach
+     Änderungen am dbt-Projekt.
 
+dbt läuft mit --quiet (nur Fehler); ausführliche dbt-Ausgabe mit Umgebungsvariable MOBILITHEK_DBT_LAUT=1.
 Zwischenstände (auch die tagesweisen Tabellen über alle Tage) liegen in der DuckDB-Datei --arbeit;
 daneben dbt_target/, status_dateien.parquet (Dateiindex) und export_offen.json.
 """
@@ -39,7 +43,8 @@ NACHLAUF = 2  # ein Ladevorgang liest Intervalle bis 2 Tage nach seinem Beginn
 def dbt(args: list[str], arbeit: Path, vars_: dict) -> bool:
     from dbt.cli.main import dbtRunner
     ziel = arbeit.parent / "dbt_target"
-    res = dbtRunner().invoke(args + ["--vars", json.dumps(vars_), "--project-dir", str(PROJEKT),
+    leise = ["--quiet", "--no-use-colors"] if not os.environ.get("MOBILITHEK_DBT_LAUT") else []
+    res = dbtRunner().invoke(leise + args + ["--vars", json.dumps(vars_), "--project-dir", str(PROJEKT),
                                      "--profiles-dir", str(PROJEKT), "--target-path", str(ziel),
                                      "--log-path", str(ziel / "logs")])
     return res.success
@@ -119,14 +124,38 @@ def bloecke(tage: list[date]) -> list[dict]:
 
 
 # ------------------------------------------------------------------ 5. Export
-def exportieren(gold: Path, arbeit: Path, offen_ab: date | None, bis: date | None, log=print) -> None:
+def export_modelle(arbeit: Path) -> list[tuple[str, dict]]:
+    """(Relation, meta) aller Modelle mit meta.export aus dem letzten dbt-Manifest."""
     manifest = json.loads((arbeit.parent / "dbt_target" / "manifest.json").read_text(encoding="utf-8"))
+    return [(f'"{n["schema"]}"."{n["alias"]}"', n["config"]["meta"]) for n in manifest["nodes"].values()
+            if n["resource_type"] == "model" and "export" in n.get("config", {}).get("meta", {})]
+
+
+def erste_fehlende_partition(gold: Path, arbeit: Path) -> date | None:
+    """Erster Tag, dessen Partition in der Arbeits-DB steht, im Zielordner aber fehlt (gelöscht oder neuer
+    Zielordner) – ab dort wird mit exportiert."""
     c = verbinden(arbeit)
-    for node in manifest["nodes"].values():
-        meta = node.get("config", {}).get("meta", {})
-        if node["resource_type"] != "model" or "export" not in meta:
+    erste = None
+    for rel, meta in export_modelle(arbeit):
+        sp = meta.get("partition")
+        if not sp:
             continue
-        rel = f'"{node["schema"]}"."{node["alias"]}"'
+        try:
+            werte = [r[0] for r in c.execute(f"SELECT DISTINCT {sp} FROM {rel}").fetchall()]
+        except duckdb.CatalogException:  # Tabelle noch nicht gebaut
+            continue
+        for w in werte:
+            txt = w.isoformat() if sp == "datum" else w
+            if not (gold / meta["export"] / f"{sp}={txt}" / "data.parquet").exists():
+                tag = w if sp == "datum" else date.fromisoformat(w + "-01")
+                erste = min(erste or tag, tag)
+    c.close()
+    return erste
+
+
+def exportieren(gold: Path, arbeit: Path, offen_ab: date | None, bis: date | None, log=print) -> None:
+    c = verbinden(arbeit)
+    for rel, meta in export_modelle(arbeit):
         order = f" ORDER BY {meta['order_by']}" if meta.get("order_by") else ""
         if not meta.get("partition"):
             ziel = gold / meta["export"]
@@ -137,7 +166,8 @@ def exportieren(gold: Path, arbeit: Path, offen_ab: date | None, bis: date | Non
             continue
         sp = meta["partition"]
         if sp == "datum":
-            werte = [(offen_ab + timedelta(days=i)).isoformat() for i in range((bis - offen_ab).days + 1)]
+            von = max(offen_ab, c.execute(f"SELECT min(datum) FROM {rel}").fetchone()[0] or offen_ab)
+            werte = [(von + timedelta(days=i)).isoformat() for i in range((bis - von).days + 1)]
         else:  # monat
             werte = sorted({(offen_ab + timedelta(days=i)).strftime("%Y-%m") for i in range((bis - offen_ab).days + 1)})
             vorh = {r[0] for r in c.execute(f"SELECT DISTINCT monat FROM {rel}").fetchall()}
@@ -158,6 +188,24 @@ def schreiben(c, query: str, ziel: Path) -> int:
     c.execute(f"COPY ({query}) TO '{tmp.as_posix()}' (FORMAT parquet, COMPRESSION zstd)")
     os.replace(tmp, ziel)
     return pq.ParquetFile(ziel).metadata.num_rows
+
+
+# ------------------------------------------------------------------ 6. Doku
+def doku(gold: Path, arbeit: Path, vars_: dict) -> None:
+    """dbt docs als eine HTML-Datei nach <gold>/_doku/gold_doku.html – nur wenn sie fehlt, älter als ein Tag
+    ist oder das dbt-Projekt neuer ist (Beschreibungen geändert)."""
+    ziel = gold / "_doku" / "gold_doku.html"
+    projekt = max(p.stat().st_mtime for p in PROJEKT.rglob("*") if p.is_file())
+    if ziel.exists() and ziel.stat().st_mtime > max(projekt, time.time() - 86400):
+        return
+    if not dbt(["docs", "generate", "--static"], arbeit, vars_):
+        print("dbt docs fehlgeschlagen (Gold ist trotzdem geschrieben)")
+        return
+    ziel.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ziel.with_name(ziel.name + ".tmp")
+    tmp.write_bytes((arbeit.parent / "dbt_target" / "static_index.html").read_bytes())
+    os.replace(tmp, ziel)
+    print(f"  Doku: {ziel}")
 
 
 # ------------------------------------------------------------------ Ablauf
@@ -222,9 +270,14 @@ def main() -> int:
         print("noch kein Abo mit Daten – keine tagesweisen Tabellen")
 
     if not a.nur_bauen:
+        fehlt = erste_fehlende_partition(gold, arbeit)
+        if fehlt and (offen_ab is None or fehlt < offen_ab):
+            print(f"im Zielordner fehlen Partitionen ab {fehlt} – werden mitgeschrieben")
+            offen_ab = fehlt
         print(f"Gold schreiben nach {gold} (Stand {stand_txt}):")
         exportieren(gold, arbeit, offen_ab, tage[-1] if tage else None)
         offen_datei.unlink(missing_ok=True)
+        doku(gold, arbeit, {**vars_, **(bloecke(tage)[-1] if tage else {})})  # Tagesmodelle brauchen Blockvariablen
     print(f"fertig in {time.monotonic() - t0:.0f}s")
     return 0
 

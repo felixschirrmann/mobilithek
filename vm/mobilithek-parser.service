@@ -1,5 +1,5 @@
 [Unit]
-Description=Mobilithek-Parser (1_bronze -> 2_silver, nur neue Pakete) und Auswertung (2_silver -> 3_gold, letzte 3 Tage)
+Description=Mobilithek-Parser (1_bronze -> 2_silver, nur neue Pakete) und Gold mit dbt (2_silver -> 3_gold, letzte 3 Tage)
 
 [Service]
 Type=oneshot
@@ -10,6 +10,6 @@ Nice=10
 ExecStart=/bin/date -u +"=== %%Y-%%m-%%dT%%H:%%M:%%SZ"
 ExecStart=/home/ubuntu/mobilithek/.venv/bin/python etl/transform/parse_stat.py
 ExecStart=/home/ubuntu/mobilithek/.venv/bin/python etl/transform/parse_dyn.py
-ExecStart=/home/ubuntu/mobilithek/.venv/bin/python etl/transform/build_gold.py
+ExecStart=/home/ubuntu/mobilithek/.venv/bin/python etl/transform/build_gold_dbt.py --gold db/3_gold
 StandardOutput=append:/home/ubuntu/mobilithek/logs/parser.log
 StandardError=append:/home/ubuntu/mobilithek/logs/parser.log

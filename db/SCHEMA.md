@@ -228,7 +228,7 @@ AC/DC steht zusätzlich in `current_type`.
 - Preisänderung = anderer Inhalt (Art, Betrag, ab Minute, Tageszeit). Ein verschobenes `valid_from` allein zählt
   nicht (chargecloud veröffentlicht täglich neu, ohne den Preis zu ändern).
 
-**Preisverlauf `fct_preis`** (dbt-Weg, ab 1.12.2026): je realem Ladepunkt Abschnitte `gueltig_von`–`gueltig_bis`
+**Preisverlauf `fct_preis`** (ab 1.12.2026): je realem Ladepunkt Abschnitte `gueltig_von`–`gueltig_bis`
 (leer = gilt noch), durchnummeriert mit `nr`.
 - Preisquelle: die Stammquelle, wenn sie Preise liefert, sonst die Statusquelle (Spalte `quelle`).
 - Werte wie oben (dyn vor stat, günstigste passende Zeile), Tageszeit 12 Uhr Ortszeit.
@@ -288,7 +288,7 @@ usw.), enercity (3 Schreibweisen). Ergebnis: 1.714 Betreiber statt 5.813 gemelde
 Betreiber (Hotels, Autohäuser, Firmenparkplätze) sind echt. Weitere Korrekturen bei Bedarf in der CSV ergänzen;
 `dim_betreiber` zeigt je Name die Varianten (`namen_varianten`, `namen_beispiele`).
 
-### 4.10 Zugangshinweis ✅ (Vorgabe 1.12.2026, dbt-Weg)
+### 4.10 Zugangshinweis ✅ (Vorgabe 1.12.2026)
 Spalte `zugang_hinweis` aus dem Standortnamen (`site_name`), Regel in `etl/gold_dbt/macros/zugang_hinweis.sql`:
 
 | Wert | Standortname enthält (ohne Groß-/Kleinschreibung) |
@@ -328,21 +328,24 @@ liefern denselben Hinweis. Steht in `dim_ladepunkt` und allen fct_/agg_-Tabellen
 
 ## 6. 3_gold (Auswertungen)
 
-Erzeugt von `etl/transform/build_gold.py` (DuckDB-SQL), auf der VM nach jedem Parser-Lauf (alle 15 min).
-Nachfolger in Arbeit: dbt-Projekt `etl/gold_dbt` (je Tabelle eine SQL-Datei, Beschreibungen und Tests in
-`models/gold/schema.yml`), Start über `etl/transform/build_gold_dbt.py`. Nur der dbt-Weg liefert `fct_preis`,
-`zugang_hinweis` (4.10) und `preisaenderungen` nach 4.7 und lässt `usage_type` weg; in der Tabelle unten mit **(dbt)**
-markiert. Bis zur Umstellung auf der VM (dann einmal `--rebuild`) gilt in `db/3_gold` noch der Stand von `build_gold.py`.
-Tage = Kalendertage Europe/Berlin. „Stand“ = letzte Abrufzeit in den Silver-Daten.
+Erzeugt vom dbt-Projekt `etl/gold_dbt` (seit 1.12.2026; je Tabelle eine SQL-Datei, Beschreibungen und Tests in
+`models/gold/schema.yml` und `tests/`), gestartet von `etl/transform/build_gold_dbt.py` auf der VM nach jedem
+Parser-Lauf (alle 15 min). Gebaut und getestet wird in einer eigenen DuckDB-Datei (`db/_dbt/gold.duckdb`); erst wenn
+alle Tests bestehen, werden die Parquet-Dateien geschrieben (je Datei erst `.tmp`, dann umbenannt). Schlägt ein Test
+fehl, bleibt 3_gold unverändert. Die dbt-Doku (Tabellen, Spalten, Abhängigkeiten) liegt als eine HTML-Datei in
+`3_gold/_doku/gold_doku.html` (täglich bzw. nach Änderungen neu). Vorgänger `etl/transform/build_gold.py` (ohne
+`fct_preis`, `zugang_hinweis`, mit `usage_type`) bleibt vorerst als Rückfallweg im Repo.
+Tage = Kalendertage Europe/Berlin. „Stand“ = letzte Abrufzeit in den Silver-Daten. Statusmeldungen mit Zeitstempel nach
+dem Stand (Uhr des Betreibers geht vor, z. B. Volkswagen ~1 s) zählen erst im nächsten Lauf.
 `--rebuild` rechnet alles neu; sonst die letzten 3 Tage (fehlende Tage werden nachgeholt).
 Alle Ladepunkt-Tabellen haben `quelle`, `betreiber_id`, `betreiber_name` (4.9) und `ladepunkt_kategorie`; die
 Tabellen je Ladepunkt zusätzlich `master_id` und `ist_statusquelle`. Für Auswertungen ohne Dubletten:
-`WHERE ist_statusquelle`. **(dbt)** Alle Ladepunkt-Tabellen haben außerdem `zugang_hinweis` (4.10). Bis 30.11.2026 hieß `quelle` in 3_gold `betreiber` (Umstellung per `--rebuild`).
+`WHERE ist_statusquelle`. Alle Ladepunkt-Tabellen haben außerdem `zugang_hinweis` (4.10). Bis 30.11.2026 hieß `quelle` in 3_gold `betreiber` (Umstellung per `--rebuild`).
 
 Tabellennamen (seit 30.11.2026): **`dim_`** = Stammdaten (wer/was/wo), **`fct_`** = Ereignisse (was passiert ist),
 **`agg_`** = Verdichtungen (zusammengezählt), **`map_`** = Verknüpfungen. Frühere Namen: `abos`, `abruf_luecken`,
 `ladepunkt_master`, `ladepunkt_zuordnung`, `betreiber`, `status_intervalle`, `ladevorgaenge`, `tag_ladepunkt`,
-`monat_ladepunkt`, `bestand_monat`, `preis_monat`; `build_gold.py` löscht sie nach dem ersten Lauf mit den neuen Namen.
+`monat_ladepunkt`, `bestand_monat`, `preis_monat`.
 Achtung: `dim_ladepunkt` gibt es in beiden Schichten – in 2_silver mit Verlauf je Angebot, in 3_gold ein Eintrag
 je realem Ladepunkt ohne Dubletten.
 
@@ -350,18 +353,19 @@ je realem Ladepunkt ohne Dubletten.
 |---|---|---|
 | `dim_abo` | `dim_abo.parquet` | Quelle, Abostart, Sammelanbieter ja/nein, dyn-Abo ja/nein |
 | `fct_abruf_luecke` | `fct_abruf_luecke.parquet` | Quelle, von, bis, Dauer (nur > 60 min) |
-| `dim_ladepunkt` | `dim_ladepunkt.parquet` | ein Eintrag je realem Ladepunkt (`master_id` = EVSE-ID ohne `*`, sonst `quelle:point_id`): Stammdaten der Stammquelle, Betreiber mit `betreiber_id_herkunft` und `betreiber_name_quelle`, gemeldete `operator_id`/`operator_name`, Kreis, Bundesland, `geo_quelle`, Statusquelle (`status_quelle`, `status_point_id`), Anzahl/Liste der Quellen, `aktiv`, `erstmals`, `entfernt`; **(dbt)** `zugang_hinweis` (4.10), ohne `usage_type` |
+| `dim_ladepunkt` | `dim_ladepunkt.parquet` | ein Eintrag je realem Ladepunkt (`master_id` = EVSE-ID ohne `*`, sonst `quelle:point_id`): Stammdaten der Stammquelle, Betreiber mit `betreiber_id_herkunft` und `betreiber_name_quelle`, gemeldete `operator_id`/`operator_name`, Kreis, Bundesland, `geo_quelle`, Statusquelle (`status_quelle`, `status_point_id`), Anzahl/Liste der Quellen, `aktiv`, `erstmals`, `entfernt`, `zugang_hinweis` (4.10) |
 | `map_ladepunkt_zuordnung` | `map_ladepunkt_zuordnung.parquet` | jede (quelle, point_id) → `master_id`, Betreiber, `ist_stammquelle`, `ist_statusquelle` (Betreiber mit dyn-Daten vor Sammelanbieter) |
 | `dim_betreiber` | `dim_betreiber.parquet` | je `betreiber_name`: Herkunft des Namens, Ladepunkte (aktiv/gesamt), Betreiber-IDs, Quellen, Anzahl gemeldeter Namensvarianten und die 5 häufigsten |
 | `fct_status_intervall` | `fct_status_intervall/datum=…/` | je Ladepunkt und Tag: Status, Kategorie, `seit` (echte Meldung), `von`/`bis` (an Mitternacht und Abostart geschnitten), `dauer_s`, `luecke_s`, `offen`, `letztes` |
 | `fct_ladevorgang` | `fct_ladevorgang/datum=…/` | Beginn, Ende, `dauer_min`, `laeuft`, `beginn_vor_abostart`, `charging_s`/`occupied_s`, `n_ueberbrueckt`, `plausibel`, `grund`, Preise zum Beginn (4.7); Datum = Tag des Beginns (frühestens Abostart) |
-| `fct_preis` **(dbt)** | `fct_preis.parquet` | je realem Ladepunkt ein Abschnitt je echter Preisänderung: `nr`, `gueltig_von`/`gueltig_bis`, `ist_aenderung`, Preisquelle (`quelle`, `point_id`, `preis_quelle` dyn/stat), kWh-, Minuten-, Blockier- und Grundpreis, `blockier_ab_min`, `tageszeitabhaengig` (12 Uhr), Betreiber, Kategorie, `zugang_hinweis` (4.7) |
+| `fct_preis` | `fct_preis.parquet` | je realem Ladepunkt ein Abschnitt je echter Preisänderung: `nr`, `gueltig_von`/`gueltig_bis`, `ist_aenderung`, Preisquelle (`quelle`, `point_id`, `preis_quelle` dyn/stat), kWh-, Minuten-, Blockier- und Grundpreis, `blockier_ab_min`, `tageszeitabhaengig` (12 Uhr), Betreiber, Kategorie, `zugang_hinweis` (4.7) |
 | `agg_tag_ladepunkt` | `agg_tag_ladepunkt/datum=…/` | Anzahl (un)plausible Ladevorgänge, mittlere/mediane Dauer, Ladezeit h, `auslastung_pct` (belegt / (frei + belegt)), `ladend_pct`, Ausfall- und unbekannt-Stunden, `abdeckung_pct`, Sekunden je Kategorie, `tag_abgeschlossen` |
 | `agg_monat_ladepunkt` | `agg_monat_ladepunkt/monat=…/` | wie Tag, je Monat summiert; Dauer-Mittel/Median aus den Ladevorgängen des Monats |
-| `agg_bestand_monat` | `agg_bestand_monat.parquet` | je Monat (Stichtag Monatsende bzw. Stand), Quelle, Betreiber (ID + Name), Bundesland, Kategorie: Ladepunkte, AC, DC, Leistung kW, Typ 2 / CCS / CHAdeMO / Schuko, Zu- und Abgänge (erster Monat einer Quelle = Ausgangsbestand, ohne Zugänge); **(dbt)** zusätzlich je `zugang_hinweis` |
-| `agg_preis_monat` | `agg_preis_monat.parquet` | je Monat, Quelle, Betreiber (ID + Name), Kategorie: Ladepunkte, mit Preis, kWh-Preis Median/Min/Max, Anteil und Median Minutenpreis, Anteil/Median/ab-Minute Blockiergebühr, Grundpreis, Anteil tageszeitabhängig, Preisänderungen, Änderung kWh-Median zum Vormonat; **(dbt)** aus `fct_preis`, zusätzlich je `zugang_hinweis`, Preisänderungen je realem Ladepunkt (4.7) |
+| `agg_bestand_monat` | `agg_bestand_monat.parquet` | je Monat (Stichtag Monatsende bzw. Stand), Quelle, Betreiber (ID + Name), Bundesland, Kategorie: Ladepunkte, AC, DC, Leistung kW, Typ 2 / CCS / CHAdeMO / Schuko, Zu- und Abgänge (erster Monat einer Quelle = Ausgangsbestand, ohne Zugänge), je `zugang_hinweis` |
+| `agg_preis_monat` | `agg_preis_monat.parquet` | je Monat, Quelle, Betreiber (ID + Name), Kategorie: Ladepunkte, mit Preis, kWh-Preis Median/Min/Max, Anteil und Median Minutenpreis, Anteil/Median/ab-Minute Blockiergebühr, Grundpreis, Anteil tageszeitabhängig, Preisänderungen, Änderung kWh-Median zum Vormonat; aus `fct_preis`, je `zugang_hinweis`, Preisänderungen je realem Ladepunkt (4.7) |
 
-Zwischenspeicher: `3_gold/_state/` (Verzeichnis der Silver-Dateien, Geozuordnung je Koordinate).
+Zwischenstände (nicht im Abgleich zum Laptop): `db/_dbt/` – Arbeits-DB `gold.duckdb` (alle Modelle, auch die
+tagesweisen Tabellen über alle Tage), Dateiindex `status_dateien.parquet`, `dbt_target/` (Manifest, Logs).
 
 Beispiel (DuckDB):
 ```sql

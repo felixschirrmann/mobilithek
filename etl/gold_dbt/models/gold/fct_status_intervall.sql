@@ -2,6 +2,7 @@
 -- Jeder Tag beginnt mit dem letzten Zustand des Vortags (letztes = true; erster Tag: aus der Tabelle selbst).
 -- Ladepunkte ohne Zustand vom Vortag: jüngste ältere Meldung, die seit dem Vortag abgerufen wurde.
 -- Vor dem Abostart wird nichts gezählt; der letzte Abschnitt reicht bis Tagesende bzw. bis zum Stand (dann offen).
+-- Meldungen mit Zeitstempel nach dem Stand (Uhr des Betreibers geht vor) zählen erst im nächsten Lauf.
 {{ config(materialized='incremental', incremental_strategy='append', tags=['tagesweise'],
           pre_hook="{{ tage_loeschen('iv') }}") }}
 {%- set tage = lauf_tage('iv') %}
@@ -39,7 +40,7 @@ a{{ i }} AS (
     SELECT betreiber, point_id, status, kategorie, operation_status, seit, {{ d0 }} AS t FROM c{{ i }}
     UNION ALL SELECT betreiber, point_id, status, kategorie, operation_status, lu, {{ d0 }} FROM n{{ i }}
     UNION ALL SELECT DISTINCT betreiber, point_id, status, kategorie, operation_status, lu, lu FROM e{{ i }}
-              WHERE lu >= {{ d0 }} AND lu < {{ d1 }}),
+              WHERE lu >= {{ d0 }} AND lu < {{ d1 }} AND lu <= {{ stand() }}),  -- Betreiber-Uhr geht vor: nächster Lauf
 j{{ i }} AS (
     SELECT a.*, greatest(a.t, ab.abostart) AS von FROM a{{ i }} a JOIN {{ ref('int_abo') }} ab USING (betreiber)
     WHERE ab.abostart IS NOT NULL

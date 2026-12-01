@@ -81,6 +81,7 @@ EVENTS = [
     ("op", "C", "charging", U(29, 10, 22), U(29, 12, 25)),   # lädt schon vor Abostart
     ("op", "C", "available", U(29, 13, 22), None),
     ("op", "D", "charging", U(29, 19), None),                # läuft noch
+    ("op", "D", "available", U(30, 10, 0, 2), STAND),        # Uhr des Betreibers 2 s vor dem Stand -> nächster Lauf
     ("op", "E", "charging", U(29, 22, 30), None),            # 23:30 Ortszeit ...
     ("op", "E", "available", U(29, 23, 30), None),           # ... bis 00:30 -> über Mitternacht
     ("agg", "A2", "charging", U(29, 14), None),              # Dublette von A beim Sammelanbieter
@@ -211,7 +212,10 @@ def run_all():
         print("ok   Beginn vor Abostart: echte Dauer")
 
         assert lv["D"]["laeuft"] and lv["D"]["ende"] is None and lv["D"]["grund"] == "laeuft"
-        print("ok   laufender Vorgang")
+        d_iv = rows(gold, "fct_status_intervall/*/*.parquet", "point_id = 'D' AND datum = DATE '2026-11-30'", "von")
+        assert [(r["status"], r["bis"], r["letztes"], r["offen"]) for r in d_iv] == [
+            ("charging", STAND.replace(tzinfo=None), True, True)]  # Meldung nach dem Stand zählt noch nicht
+        print("ok   laufender Vorgang, Meldung nach dem Stand")
 
         e = lv["E"]
         assert e["dauer_min"] == 60 and str(e["datum"]) == "2026-11-29" and e["plausibel"]

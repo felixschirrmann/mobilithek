@@ -397,7 +397,7 @@ class Gold:
                     SELECT betreiber, point_id, status, kategorie, operation_status, seit, {D0} t FROM carry
                     UNION ALL SELECT betreiber, point_id, status, kategorie, operation_status, lu, {D0} FROM neu
                     UNION ALL SELECT DISTINCT betreiber, point_id, status, kategorie, operation_status, lu, lu FROM e
-                              WHERE lu >= {D0} AND lu < {D1}),
+                              WHERE lu >= {D0} AND lu < {D1} AND lu <= {ST}),  -- Uhr des Betreibers vor: nächster Lauf
                  j AS (SELECT a.*, greatest(a.t, ab.abostart) von FROM alle a JOIN abos ab USING (betreiber)
                        WHERE ab.abostart IS NOT NULL
                        QUALIFY row_number() OVER (PARTITION BY a.betreiber, a.point_id, von ORDER BY a.seit DESC) = 1),

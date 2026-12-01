@@ -2,3 +2,5 @@ requests==2.34.2
 cryptography==50.0.2
 pyarrow==26.0.1
 duckdb==2.0.1
+dbt-core==1.12.7
+dbt-duckdb==1.11.1

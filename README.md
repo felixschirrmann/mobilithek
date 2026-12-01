@@ -8,7 +8,7 @@ Preise** ab – je Ladepunkt, Tag und Monat, gegliedert nach Betreiber, Bundesla
 
 ```
                           ┌───────────────────────── Server (läuft immer) ──────────────────────────┐
-Mobilithek ─jede Minute─▶ Collector ─▶ 1_bronze ─alle 15 min─▶ Parser ─▶ 2_silver ─▶ build_gold ─▶ 3_gold
+Mobilithek ─jede Minute─▶ Collector ─▶ 1_bronze ─alle 15 min─▶ Parser ─▶ 2_silver ─▶ Gold (dbt) ─▶ 3_gold
 (Abos, Zertifikat)                        │ täglich
                                           └─▶ Tagesarchive ─▶ Aufräumen (lose Pakete 3 Tage, Archive 90 Tage)
                           └────────────────────────────────┬────────────────────────────────────────┘
@@ -19,7 +19,7 @@ Mobilithek ─jede Minute─▶ Collector ─▶ 1_bronze ─alle 15 min─▶ P
 |---|---|---|---|
 | Collector | `etl/extract/collector.py` | jede Minute | ≤ 50 s |
 | Parser | `etl/transform/parse_stat.py`, `parse_dyn.py` | alle 15 min | ≈ 50 s |
-| Gold | `etl/transform/build_gold.py` | direkt danach | ≈ 20 s |
+| Gold (dbt) | `etl/transform/build_gold_dbt.py` → `etl/gold_dbt` | direkt danach | ≈ 45 s (Neuaufbau ≈ 1,5 min je 3 Tage) |
 | Tagesarchiv + Aufräumen | `vm/tagesarchiv.py`, `vm/rohdaten_aufraeumen.sh` | täglich 00:30 UTC | ≈ 1–2 min |
 | Sync zur Kopie | `scripts/sync_vm.py` | alle 30 min, wenn die Kopie läuft | 1 min; nach einer Woche Pause ≈ 10–15 min |
 
@@ -30,7 +30,7 @@ Datenbankserver.
 |---|---|
 | `1_bronze` | Rohantworten der Mobilithek, unverändert (`pakete/`: lose der letzten Tage, `archiv/`: eine tar-Datei je Abo und Tag), plus Abrufprotokoll (Grundlage der Lückenerkennung) |
 | `2_silver` | Stammdaten (Standort, Säule, Ladepunkt, Preise) mit Gültigkeitszeitraum; dynamisch nur Statusänderungen |
-| `3_gold` | `dim_` Stammdaten (Ladepunkt, Betreiber, Abo), `fct_` Ereignisse (Statusintervalle, Ladevorgänge, Abruflücken), `agg_` Tages-/Monatswerte je Ladepunkt, Bestand und Preise je Monat, `map_` Zuordnung der Angebote zu realen Ladepunkten |
+| `3_gold` | `dim_` Stammdaten (Ladepunkt, Betreiber, Abo), `fct_` Ereignisse (Statusintervalle, Ladevorgänge, Preisverlauf, Abruflücken), `agg_` Tages-/Monatswerte je Ladepunkt, Bestand und Preise je Monat, `map_` Zuordnung der Angebote zu realen Ladepunkten |
 
 Regeln und Tabellenaufbau stehen in [`db/SCHEMA.md`](db/SCHEMA.md), unter anderem:
 
@@ -51,7 +51,9 @@ Regeln und Tabellenaufbau stehen in [`db/SCHEMA.md`](db/SCHEMA.md), unter andere
 config/config.example.toml   Vorlage: Abruf-Einstellungen und Abos
 db/SCHEMA.md                 Datenmodell und Regeln
 etl/extract/                 Sammler (collector.py), Abo-Import aus dem Mobilithek-Protokoll
-etl/transform/               parse_stat.py, parse_dyn.py (-> 2_silver), build_gold.py (-> 3_gold)
+etl/transform/               parse_stat.py, parse_dyn.py (-> 2_silver), build_gold_dbt.py (-> 3_gold),
+                             build_gold.py (Vorgänger ohne dbt, Rückfallweg)
+etl/gold_dbt/                dbt-Projekt für 3_gold: je Tabelle eine SQL-Datei, Beschreibungen und Tests
 etl/ref/                     Kreis- und Landesgrenzen (NUTS 2024)
 etl/tests/                   Tests mit synthetischen Daten
 vm/                          Linux-Server: Einrichtung, systemd-Dienst und -Timer, Tagesarchive, Aufräumen,
@@ -61,7 +63,8 @@ scripts/                     Windows: Sync zur Kopie (sync_vm.py), geplante Aufg
 
 ## Voraussetzungen
 
-- Python 3.12, Pakete aus `vm/requirements.txt` (requests, cryptography, pyarrow, duckdb)
+- Python 3.12, Pakete aus `vm/requirements.txt` (requests, cryptography, pyarrow, duckdb,
+  dbt-duckdb)
 - Eigener Mobilithek-Zugang mit Maschinenzertifikat (PKCS#12) und abonnierten AFIR-Datenangeboten
 - Zertifikat unter `secrets/certificate.p12`; das Passwort wird nicht in Dateien im Klartext abgelegt
   (Linux: `systemd-creds`, Windows: DPAPI – siehe `vm/setup_passwort.sh`, `scripts/setup_passwort.ps1`)
@@ -92,11 +95,13 @@ Datei `config/vm_host.txt` (`benutzer@host`, nicht im Repo).
 
 | Zweck | Befehl |
 |---|---|
-| Tests | `python etl/tests/test_parser.py`, `python -X utf8 etl/tests/test_gold.py` |
+| Tests | `python etl/tests/test_parser.py`, `python -X utf8 etl/tests/test_gold.py --dbt` (ohne `--dbt`: Vorgänger build_gold.py) |
 | Silver neu aufbauen | Parser-Timer anhalten, Archive entpacken (`for f in db/1_bronze/archiv/*/*/*.tar; do tar -xf "$f" -C db/1_bronze/pakete; done`), dann `python etl/transform/parse_stat.py --rebuild`, `python etl/transform/parse_dyn.py --rebuild` |
 | Tagesarchive von Hand packen / Aufräumen probeweise | `python vm/tagesarchiv.py` / `PROBE=1 bash vm/rohdaten_aufraeumen.sh` |
-| Gold neu aufbauen | `python etl/transform/build_gold.py --rebuild` |
-| Gold in einen anderen Ordner rechnen | `python etl/transform/build_gold.py --gold <Ordner>` |
+| Gold neu aufbauen | `python etl/transform/build_gold_dbt.py --gold db/3_gold --rebuild` |
+| Gold in einen anderen Ordner rechnen | `python etl/transform/build_gold_dbt.py --gold <Ordner> --arbeit <Ordner>/gold.duckdb` |
+| Gold-Doku (Tabellen, Spalten, Abhängigkeiten) | `db/3_gold/_doku/gold_doku.html` im Browser öffnen |
+| Zwei Gold-Stände vergleichen | `python -X utf8 validation/vergleich_gold.py <alt> <neu>` |
 
 Auswertungen lassen sich direkt mit DuckDB abfragen, zum Beispiel:
 
