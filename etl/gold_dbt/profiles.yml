@@ -1,0 +1,9 @@
+mobilithek:
+  target: gold
+  outputs:
+    gold:
+      type: duckdb
+      path: "{{ env_var('MOBILITHEK_DBT_DB') }}"
+      threads: 1
+      settings:
+        TimeZone: UTC

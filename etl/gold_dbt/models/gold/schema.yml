@@ -1,0 +1,100 @@
+# Gold-Tabellen: Beschreibung, Tests, Export.
+# meta.export: Datei unter 3_gold, meta.order_by: Sortierung beim Schreiben (build_gold_dbt.py).
+version: 2
+
+models:
+  - name: dim_abo
+    description: Ein Eintrag je Mobilithek-Angebot (Quelle) mit Abostart des dyn-Abos.
+    meta: {export: dim_abo.parquet, order_by: quelle}
+    columns:
+      - name: quelle
+        description: Mobilithek-Angebot (Abo-Name ohne _dyn/_stat).
+        data_tests: [unique]
+      - name: abostart
+        description: Erster Abruf mit Daten (HTTP 200); bleibt, auch wenn das Abrufprotokoll rotiert wird.
+      - name: aggregator
+        description: Sammelanbieter (meldet Ladepunkte mehrerer Betreiber).
+        data_tests: [not_null]
+      - name: dyn_abo
+        description: Aktives dyn-Abo in der Konfiguration.
+        data_tests: [not_null]
+
+  - name: fct_abruf_luecke
+    description: Abruflücken der dyn-Abos über 60 Minuten (Grundlage für unplausible Ladevorgänge).
+    meta: {export: fct_abruf_luecke.parquet, order_by: "quelle, von"}
+    columns:
+      - name: quelle
+        data_tests: [not_null]
+      - name: von
+        data_tests: [not_null]
+      - name: bis
+        data_tests: [not_null]
+      - name: dauer_min
+        description: Länge der Lücke in Minuten.
+
+  - name: dim_ladepunkt
+    description: >
+      Ein Eintrag je realem Ladepunkt (master_id = EVSE-ID ohne Sonderzeichen, sonst quelle:point_id).
+      Stammdaten der Stammquelle, Betreiber, Kreis und Bundesland, Statusquelle.
+    meta: {export: dim_ladepunkt.parquet, order_by: master_id}
+    columns:
+      - name: master_id
+        description: Schlüssel des realen Ladepunkts.
+        data_tests: [unique, not_null]
+      - name: quelle
+        description: Stammquelle (Mobilithek-Angebot), aus der die Stammdaten stammen.
+        data_tests: [not_null]
+      - name: aktiv
+        description: Ladepunkt in der letzten Stammdaten-Lieferung mindestens einer Quelle enthalten.
+        data_tests: [not_null]
+      - name: entfernt
+        description: Zeitpunkt, ab dem der Ladepunkt in keiner Quelle mehr geliefert wird (nur wenn nicht aktiv).
+      - name: ladepunkt_kategorie
+        description: Leistungsklasse nach max_power_kw; 'unbekannt' ohne Leistungsangabe.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Normalladepunkt (bis 22 kW)', 'Schnellladepunkt (über 22 bis 149 kW)', 'HPC 150-299 kW',
+                         'HPC 300-349 kW', 'HPC ab 350 kW', 'unbekannt']
+      - name: betreiber_id
+        description: Betreiberkennung aus der EVSE-ID (CC*XXX); oft die einer Plattform.
+      - name: betreiber_name
+        description: Bereinigter Betreibername (Korrekturregeln in etl/ref/betreiber_korrektur.csv).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_betreiber')
+                field: betreiber_name
+      - name: status_quelle
+        description: Quelle, deren dyn-Daten für diesen Ladepunkt zählen.
+      - name: n_quellen
+        description: Anzahl der Angebote, die diesen Ladepunkt melden.
+
+  - name: map_ladepunkt_zuordnung
+    description: Jede Angebotszeile (quelle, point_id) mit ihrem realen Ladepunkt; Stamm- und Statusquelle.
+    meta: {export: map_ladepunkt_zuordnung.parquet, order_by: "master_id, quelle"}
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "quelle || ':' || point_id"
+    columns:
+      - name: master_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_ladepunkt')
+                field: master_id
+      - name: ist_stammquelle
+        description: Diese Zeile liefert die Stammdaten des realen Ladepunkts (genau eine je master_id).
+      - name: ist_statusquelle
+        description: Diese Zeile liefert die Statusdaten des realen Ladepunkts (höchstens eine je master_id).
+
+  - name: dim_betreiber
+    description: Ein Eintrag je Betreibername mit Ladepunkten, Betreiber-IDs, Quellen und gemeldeten Namensvarianten.
+    meta: {export: dim_betreiber.parquet, order_by: "ladepunkte_aktiv DESC, betreiber_name"}
+    columns:
+      - name: betreiber_name
+        data_tests: [unique, not_null]

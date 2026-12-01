@@ -1,0 +1,24 @@
+# Gold-Schicht als dbt-Projekt (Umbau von etl/transform/build_gold.py, Etappe 1: Stammdaten).
+# Start nur über etl/transform/build_gold_dbt.py: setzt die Pfade, baut, testet und schreibt danach die Parquet-Dateien.
+name: mobilithek_gold
+version: "1.0"
+config-version: 2
+profile: mobilithek
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+
+vars:
+  tz: Europe/Berlin
+  luecke_s: 3600            # Abruflücke ab dieser Länge (s) ist relevant
+  ok_http: "(200, 204, 304)"
+
+models:
+  mobilithek_gold:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: table
+    gold:
+      +materialized: table
