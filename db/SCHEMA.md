@@ -17,7 +17,8 @@ Kein Datenbankserver. Tabellen als Parquet-Dateien, Abfragen mit DuckDB.
 
 ```
 db/1_bronze/   Rohdaten, unverändert – Quelle für jeden Neuaufbau
-  pakete/<abo>/JJJJ/MM/TT/*.json.gz   Datenpakete (+ .meta.json)
+  pakete/<abo>/JJJJ/MM/TT/*.json.gz   Datenpakete (+ .meta.json), lose nur die letzten Tage
+  archiv/<abo>/JJJJ/<abo>_JJJJMMTT.tar  Tagesarchive (ab 1.12.2026; vor einem Neuaufbau nach pakete/ entpacken)
   abrufe/polls.csv                    Abrufprotokoll
   _state/                             ETag je Abo, letzte gültige Konfiguration
 db/2_silver/   bereinigt und typisiert, ein Ordner je Tabelle, jederzeit aus 1_bronze neu erzeugbar

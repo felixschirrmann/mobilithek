@@ -14,8 +14,9 @@ mkdir -p secrets logs
 chmod 700 secrets
 
 sudo install -m 644 vm/mobilithek-sammler.service vm/mobilithek-parser.service vm/mobilithek-parser.timer \
-  /etc/systemd/system/
+  vm/mobilithek-aufraeumen.service vm/mobilithek-aufraeumen.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable mobilithek-sammler
-sudo systemctl enable --now mobilithek-parser.timer   # Parser alle 15 Minuten
+sudo systemctl enable --now mobilithek-parser.timer      # Parser alle 15 Minuten
+sudo systemctl enable --now mobilithek-aufraeumen.timer  # täglich: Tagesarchive packen, Rohdaten aufräumen
 echo "Installation fertig. Es fehlen noch Zertifikat (secrets/certificate.p12) und Passwort (vm/setup_passwort.sh)."

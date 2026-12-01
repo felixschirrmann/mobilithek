@@ -1,0 +1,9 @@
+[Unit]
+Description=Mobilithek: Tagesarchive und Aufräumen täglich 00:30 UTC (Vortag ist dann abgeschlossen)
+
+[Timer]
+OnCalendar=*-*-* 00:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

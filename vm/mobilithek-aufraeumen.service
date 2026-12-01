@@ -1,0 +1,13 @@
+[Unit]
+Description=Mobilithek: Rohdaten zu Tagesarchiven packen und aufräumen (lose Pakete 3 Tage, Archive 90 Tage)
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/mobilithek
+Nice=15
+IOSchedulingClass=idle
+ExecStart=/home/ubuntu/mobilithek/.venv/bin/python vm/tagesarchiv.py
+ExecStart=/bin/bash vm/rohdaten_aufraeumen.sh
+StandardOutput=append:/home/ubuntu/mobilithek/logs/aufraeumen.log
+StandardError=append:/home/ubuntu/mobilithek/logs/aufraeumen.log

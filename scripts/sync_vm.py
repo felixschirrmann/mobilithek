@@ -4,7 +4,12 @@
 
 Ziel-VM: Umgebungsvariable MOBILITHEK_VM oder Datei config/vm_host.txt (z. B. "ubuntu@1.2.3.4", nicht im Repo).
 
-- db/1_bronze/pakete:      fehlende Dateien holen. Lokal wird nie gelöscht (die VM darf alte Rohdaten aufräumen).
+- db/1_bronze/archiv:      Tagesarchive (je Abo und abgeschlossenem UTC-Tag eine tar-Datei, vm/tagesarchiv.py)
+                           holen. Liegt ein Archiv vollständig vor, werden die losen Pakete dieses Tages lokal
+                           gelöscht – sie stecken im Archiv. Archive werden lokal nie gelöscht.
+- db/1_bronze/pakete:      lose Pakete nur für Tage ohne Archiv (laufender Tag).
+                           Die VM löscht Rohdaten (vm/rohdaten_aufraeumen.sh) nur, was vor dem letzten erfolgreichen
+                           Abgleich entstanden ist: Marke db/1_bronze/_state/laptop_abgleich_ok auf der VM.
 - db/1_bronze/abrufe/*.csv: nur das neu angehängte Ende holen.
 - db/2_silver, db/3_gold:  Spiegel der VM (Geändertes holen, auf der VM Gelöschtes lokal löschen).
                            Wird übersprungen, solange der Parser auf der VM läuft.
@@ -13,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -38,8 +44,8 @@ def ssh(cmd: str, **kw):
 
 
 def remote_listing() -> tuple[str, dict[str, tuple[int, float]]]:
-    out = ssh(f"cd {REMOTE_DB} && systemctl is-active mobilithek-parser.service; "
-              "find 1_bronze/pakete 1_bronze/abrufe 2_silver 3_gold -type f -printf '%p\\t%s\\t%T@\\n' 2>/dev/null; true",
+    out = ssh(f"cd {REMOTE_DB}/.. && systemctl is-active mobilithek-parser.service; "
+              ".venv/bin/python vm/liste_fuer_abgleich.py",
               capture_output=True, text=True).stdout.splitlines()
     files = {}
     for line in out[1:]:
@@ -49,7 +55,7 @@ def remote_listing() -> tuple[str, dict[str, tuple[int, float]]]:
     return out[0].strip(), files
 
 
-def fetch_tar(paths: list[str]) -> None:
+def fetch_tar(paths: list[str]) -> int:
     """Dateien als tar-Strom holen und unter db/ auspacken (Zeitstempel bleiben erhalten)."""
     # Exit-Code 1 = Datei wuchs beim Lesen (Sammler hängt an) -> harmlos, Rest kommt beim nächsten Lauf
     proc = subprocess.Popen(SSH + [f"cd {REMOTE_DB} && tar --warning=no-file-changed -cf - -T -"], stdin=subprocess.PIPE,
@@ -60,11 +66,23 @@ def fetch_tar(paths: list[str]) -> None:
         proc.stdin.close()
 
     threading.Thread(target=feed, daemon=True).start()
+    n = 0
     with tarfile.open(fileobj=proc.stdout, mode="r|") as tf:
         for m in tf:
             tf.extract(m, DB, filter="data")
-    if proc.wait() not in (0, 1):
-        raise RuntimeError(f"tar auf der VM endete mit {proc.returncode}")
+            n += m.isfile()
+    proc.stdout.close()
+    try:
+        rc = proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        # Archiv ist vollständig gelesen; ssh unter Windows beendet sich manchmal nicht von selbst
+        proc.kill()
+        proc.wait()
+        log.warning("ssh nach vollständigem Archiv beendet (%d Dateien)", n)
+        rc = 0
+    if rc not in (0, 1):
+        raise RuntimeError(f"tar auf der VM endete mit {rc}")
+    return n
 
 
 def append_tail(path: str, local_size: int) -> None:
@@ -81,6 +99,7 @@ def main() -> int:
         log.error("Ziel-VM unbekannt: MOBILITHEK_VM setzen oder %s anlegen", HOST_FILE)
         return 1
     t0 = time.monotonic()
+    t_liste = int(time.time())  # alles, was die VM bis hierhin hatte, liegt nach diesem Lauf auch auf dem Laptop
     try:
         parser_state, remote = remote_listing()
     except Exception as e:  # Laptop offline o. ä. -> nächster Lauf
@@ -100,17 +119,50 @@ def main() -> int:
                 get.append(p)
         elif mirror and (st is None or st.st_size != size or abs(st.st_mtime - mtime) > 1):
             get.append(p)
-    if mirror:
-        for d in MIRROR:
-            for f in (DB / d).rglob("*") if (DB / d).exists() else []:
-                if f.is_file() and f.relative_to(DB).as_posix() not in remote:
-                    f.unlink()
-                    removed += 1
-
     for p, size in tails:
         append_tail(p, size)
     for i in range(0, len(get), 2000):
-        fetch_tar(get[i:i + 2000])
+        n = fetch_tar(get[i:i + 2000])
+        if len(get) > 2000:
+            log.info("  %d/%d Dateien (%ds)", min(i + 2000, len(get)), len(get), time.monotonic() - t0)
+        if n < len(get[i:i + 2000]):
+            log.warning("  nur %d von %d Dateien geliefert", n, len(get[i:i + 2000]))
+
+    # lose Pakete von Tagen, deren Archiv vollständig vorliegt (gleiche Größe wie auf der VM), lokal löschen
+    n_lose = 0
+    for p, (size, _) in remote.items():
+        if not (p.startswith("1_bronze/archiv/") and p.endswith(".tar")):
+            continue
+        local = DB / p
+        if not local.exists() or local.stat().st_size != size:
+            continue
+        abo, tag = local.stem.rsplit("_", 1)
+        lose = DB / "1_bronze" / "pakete" / abo / tag[:4] / tag[4:6] / tag[6:]
+        if lose.is_dir():
+            shutil.rmtree(lose)
+            n_lose += 1
+    if n_lose:
+        log.info("lose Pakete von %d Abo-Tagen gelöscht (liegen im Archiv)", n_lose)
+
+    # erst nach dem Holen löschen, damit die Tabellen nie leer dastehen; leere Ordner mit entfernen
+    if mirror:
+        for d in MIRROR:
+            root = DB / d
+            if not root.exists():
+                continue
+            for f in root.rglob("*"):
+                if f.is_file() and f.relative_to(DB).as_posix() not in remote:
+                    f.unlink()
+                    removed += 1
+            for sub in sorted((p for p in root.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
+                if not any(sub.iterdir()):
+                    sub.rmdir()
+
+    # Marke für vm/rohdaten_aufraeumen.sh: die VM darf nur löschen, was vor diesem Zeitpunkt entstanden ist
+    try:
+        ssh(f"mkdir -p {REMOTE_DB}/1_bronze/_state && touch -d @{t_liste} {REMOTE_DB}/1_bronze/_state/laptop_abgleich_ok")
+    except Exception as e:  # ohne Marke löscht die VM nichts Neues - unkritisch
+        log.warning("Abgleich-Marke nicht gesetzt: %s", e)
 
     msg = (f"{len(get)} Dateien geholt, {len(tails)} Protokolle ergänzt, {removed} gelöscht"
            f"{'' if mirror else ' (Tabellen übersprungen: Parser läuft)'}, {time.monotonic() - t0:.0f}s")

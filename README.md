@@ -7,16 +7,28 @@ Preise** ab – je Ladepunkt, Tag und Monat, gegliedert nach Betreiber, Bundesla
 ## Ablauf
 
 ```
-Mobilithek ──jede Minute──▶ Sammler ──▶ 1_bronze ──alle 15 min──▶ Parser ──▶ 2_silver ──▶ 3_gold
-            (Abos, Zertifikat)          Rohdaten                             Tabellen      Auswertungen
+                          ┌───────────────────────── Server (läuft immer) ──────────────────────────┐
+Mobilithek ─jede Minute─▶ Collector ─▶ 1_bronze ─alle 15 min─▶ Parser ─▶ 2_silver ─▶ build_gold ─▶ 3_gold
+(Abos, Zertifikat)                        │ täglich
+                                          └─▶ Tagesarchive ─▶ Aufräumen (lose Pakete 3 Tage, Archive 90 Tage)
+                          └────────────────────────────────┬────────────────────────────────────────┘
+                                                Sync (optional): Kopie auf einem zweiten Rechner
 ```
+
+| Schritt | Programm | Takt | Dauer (≈ 194.000 Pakete/Tag) |
+|---|---|---|---|
+| Collector | `etl/extract/collector.py` | jede Minute | ≤ 50 s |
+| Parser | `etl/transform/parse_stat.py`, `parse_dyn.py` | alle 15 min | ≈ 50 s |
+| Gold | `etl/transform/build_gold.py` | direkt danach | ≈ 20 s |
+| Tagesarchiv + Aufräumen | `vm/tagesarchiv.py`, `vm/rohdaten_aufraeumen.sh` | täglich 00:30 UTC | ≈ 1–2 min |
+| Sync zur Kopie | `scripts/sync_vm.py` | alle 30 min, wenn die Kopie läuft | 1 min; nach einer Woche Pause ≈ 10–15 min |
 
 Gespeichert wird dateibasiert nach dem Medallion-Muster: Parquet-Dateien, abgefragt mit DuckDB, ohne
 Datenbankserver.
 
 | Schicht | Inhalt |
 |---|---|
-| `1_bronze` | Rohantworten der Mobilithek, unverändert, plus Abrufprotokoll (Grundlage der Lückenerkennung) |
+| `1_bronze` | Rohantworten der Mobilithek, unverändert (`pakete/`: lose der letzten Tage, `archiv/`: eine tar-Datei je Abo und Tag), plus Abrufprotokoll (Grundlage der Lückenerkennung) |
 | `2_silver` | Stammdaten (Standort, Säule, Ladepunkt, Preise) mit Gültigkeitszeitraum; dynamisch nur Statusänderungen |
 | `3_gold` | `dim_` Stammdaten (Ladepunkt, Betreiber, Abo), `fct_` Ereignisse (Statusintervalle, Ladevorgänge, Abruflücken), `agg_` Tages-/Monatswerte je Ladepunkt, Bestand und Preise je Monat, `map_` Zuordnung der Angebote zu realen Ladepunkten |
 
@@ -42,8 +54,9 @@ etl/extract/                 Sammler (collector.py), Abo-Import aus dem Mobilith
 etl/transform/               parse_stat.py, parse_dyn.py (-> 2_silver), build_gold.py (-> 3_gold)
 etl/ref/                     Kreis- und Landesgrenzen (NUTS 2024)
 etl/tests/                   Tests mit synthetischen Daten
-vm/                          Einrichtung auf einem Linux-Server (systemd-Dienst und -Timer)
-scripts/                     Hilfsskripte für Windows (Passwort hinterlegen, geplante Aufgaben, Abgleich)
+vm/                          Linux-Server: Einrichtung, systemd-Dienst und -Timer, Tagesarchive, Aufräumen,
+                             Dateiliste für den Sync
+scripts/                     Windows: Sync zur Kopie (sync_vm.py), geplante Aufgaben, Passwort hinterlegen
 ```
 
 ## Voraussetzungen
@@ -62,14 +75,26 @@ bash vm/setup_passwort.sh                           # Zertifikatspasswort versch
 sudo systemctl start mobilithek-sammler
 ```
 
-Der Sammler läuft dauerhaft; Parser und Auswertung laufen alle 15 Minuten über einen systemd-Timer.
+Der Collector läuft dauerhaft; Parser und Auswertung laufen alle 15 Minuten über einen systemd-Timer.
+Täglich nach Mitternacht (UTC) packt `vm/tagesarchiv.py` jeden abgeschlossenen Tag je Abo in eine tar-Datei unter
+`db/1_bronze/archiv/` (rund 80 Dateien statt 390.000 pro Tag). `vm/rohdaten_aufraeumen.sh` löscht danach lose Pakete
+nach 3 Tagen (nur mit Archiv) und Archive nach 90 Tagen – Archive aber nur, wenn eine Kopie sie bereits abgeglichen
+hat (Marke `db/1_bronze/_state/laptop_abgleich_ok`, gesetzt von `scripts/sync_vm.py`). Ohne Kopie wird nichts gelöscht.
+
+## Kopie auf einem zweiten Rechner (optional)
+
+`scripts/sync_vm.py` holt per SSH alle 30 Minuten den Stand des Servers: Tagesarchive (dort für immer aufbewahrt),
+lose Pakete nur für den laufenden Tag, `2_silver` und `3_gold` als exakter Spiegel. Liegt ein Tagesarchiv vollständig
+vor, löscht der Sync die losen Pakete dieses Tages auf der Kopie. Ziel-Server: Umgebungsvariable `MOBILITHEK_VM` oder
+Datei `config/vm_host.txt` (`benutzer@host`, nicht im Repo).
 
 ## Bedienung
 
 | Zweck | Befehl |
 |---|---|
 | Tests | `python etl/tests/test_parser.py`, `python -X utf8 etl/tests/test_gold.py` |
-| Silver neu aufbauen | `python etl/transform/parse_stat.py --rebuild`, `python etl/transform/parse_dyn.py --rebuild` |
+| Silver neu aufbauen | Parser-Timer anhalten, Archive entpacken (`for f in db/1_bronze/archiv/*/*/*.tar; do tar -xf "$f" -C db/1_bronze/pakete; done`), dann `python etl/transform/parse_stat.py --rebuild`, `python etl/transform/parse_dyn.py --rebuild` |
+| Tagesarchive von Hand packen / Aufräumen probeweise | `python vm/tagesarchiv.py` / `PROBE=1 bash vm/rohdaten_aufraeumen.sh` |
 | Gold neu aufbauen | `python etl/transform/build_gold.py --rebuild` |
 | Gold in einen anderen Ordner rechnen | `python etl/transform/build_gold.py --gold <Ordner>` |
 

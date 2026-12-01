@@ -21,3 +21,7 @@ BETRIEB.md
 *.dpapi
 .env
 LogReport*.csv
+db/_dbt/
+etl/gold_dbt/target/
+etl/gold_dbt/logs/
+etl/gold_dbt/dbt_packages/
