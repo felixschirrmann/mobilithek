@@ -115,7 +115,9 @@ def make_fixture(root: Path):
     pq.write_table(table([{**base(b), "site_id": f"S{p}", "station_id": f"T{p}"} for b, p, e, kw in POINTS], DIM_STATION),
                    silver / "dim_station.parquet")
     pq.write_table(table([{**base(b), "site_id": f"S{p}", "operator_name": NAMEN[b], "lat": 52.52, "lon": 13.40,
-                           "postcode": "10115", "city": "Berlin"} for b, p, e, kw in POINTS], DIM_STANDORT),
+                           "postcode": "10115", "city": "Berlin",
+                           "site_name": "Parkplatz nur für Mitarbeiter" if p == "G" else f"Ladepark {p}"}
+                          for b, p, e, kw in POINTS], DIM_STANDORT),
                    silver / "dim_standort.parquet")
     pr = lambda pid, typ, val, **kw: {"sub": "op_stat", "betreiber": "op", "fetched_utc": t_stat, "source_file": "x",
                                       "quelle": "stat", "point_id": pid, "price_type": typ, "value": val,
@@ -126,6 +128,13 @@ def make_fixture(root: Path):
         pr("B", "pricePerKWh", 0.40, time_from="09:00:00+01:00", time_to="22:00:00+01:00"),
         pr("B", "pricePerKWh", 0.30, time_from="22:00:00+01:00", time_to="09:00:00+01:00"),
     ], PREISE), silver / "preise" / "stat-20261129T030000.parquet")
+    # A: gleicher Preis neu veröffentlicht (nur valid_from verschoben) -> keine Änderung; 5 Uhr: echte Änderung
+    pq.write_table(table([pr("A", "pricePerKWh", 0.59, gueltig_ab=U(30, 3), valid_from=U(30, 3)),
+                          pr("A", "pricePerMinute", 0.10, from_minute=240, gueltig_ab=U(30, 3), valid_from=U(30, 3))],
+                         PREISE), silver / "preise" / "stat-20261130T030000.parquet")
+    pq.write_table(table([pr("A", "pricePerKWh", 0.65, gueltig_ab=U(30, 5)),
+                          pr("A", "pricePerMinute", 0.10, from_minute=240, gueltig_ab=U(30, 5))],
+                         PREISE), silver / "preise" / "stat-20261130T050000.parquet")
 
     abrufe.mkdir()
     lines = ["ts_utc,name,http,bytes,ms,file,error"]
@@ -259,9 +268,33 @@ def run_all():
         b = rows(gold, "agg_bestand_monat.parquet", order="ladepunkt_kategorie")
         assert sum(r["ladepunkte"] for r in b) == 6 and sum(r["dc"] for r in b) == 4
         p = {(r["quelle"], r["ladepunkt_kategorie"]): r for r in rows(gold, "agg_preis_monat.parquet", order="1")}
-        assert p[("op", "Normalladepunkt (bis 22 kW)")]["kwh_median"] == 0.59
+        assert p[("op", "Normalladepunkt (bis 22 kW)")]["kwh_median"] == 0.65  # Stichtag = Stand, nach der Änderung
+        assert p[("op", "Normalladepunkt (bis 22 kW)")]["preisaenderungen"] == 1
         assert p[("op", "HPC 150-299 kW")]["kwh_median"] == 0.40  # Stichtag 12 Uhr -> Tagpreis
         print("ok   bestand_monat, preis_monat")
+
+        if DBT:
+            # Preisverlauf: A zwei Abschnitte (Neuveröffentlichung ohne Änderung zählt nicht), B einer
+            fp = rows(gold, "fct_preis.parquet", order="master_id, nr")
+            pa_ = [(r["nr"], r["gueltig_von"], r["gueltig_bis"], r["kwh_preis"], r["ist_aenderung"])
+                   for r in fp if r["master_id"] == "DEOPRE1"]
+            u = lambda d, h: U(d, h).replace(tzinfo=None)
+            assert pa_ == [(1, u(29, 3), u(30, 5), 0.59, False), (2, u(30, 5), None, 0.65, True)], pa_
+            fb = [r for r in fp if r["master_id"] == "DEOPRE2"]
+            assert len(fb) == 1 and fb[0]["kwh_preis"] == 0.40 and fb[0]["tageszeitabhaengig"]
+            assert next(r for r in fp if r["master_id"] == "DEOPRE1")["quelle"] == "op"
+            print("ok   fct_preis: Abschnitte nur bei echter Änderung")
+
+            # Zugangshinweis aus dem Standortnamen, in Stammdaten und Ladepunkt-Tabellen
+            zh = {r["point_id"]: r["zugang_hinweis"] for r in m}
+            assert zh["G"] == "privat / Mitarbeiter" and zh["A"] is None, zh
+            for t in ("fct_ladevorgang/*/*.parquet", "fct_status_intervall/*/*.parquet", "agg_tag_ladepunkt/*/*.parquet",
+                      "agg_monat_ladepunkt/*/*.parquet"):
+                g = rows(gold, t, "point_id = 'G'", order="1")
+                assert g and all(r["zugang_hinweis"] == "privat / Mitarbeiter" for r in g), t
+            assert any(r["zugang_hinweis"] for r in rows(gold, "agg_bestand_monat.parquet", order="1"))
+            assert "usage_type" not in m[0]
+            print("ok   Zugangshinweis, usage_type entfernt")
 
         # Laufender Betrieb (nur letzte Tage) liefert dasselbe wie der Neuaufbau
         key = {"fct_ladevorgang": "quelle, point_id, beginn", "fct_status_intervall": "quelle, point_id, von",

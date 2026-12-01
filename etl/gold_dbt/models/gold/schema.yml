@@ -37,7 +37,7 @@ models:
   - name: dim_ladepunkt
     description: >
       Ein Eintrag je realem Ladepunkt (master_id = EVSE-ID ohne Sonderzeichen, sonst quelle:point_id).
-      Stammdaten der Stammquelle, Betreiber, Kreis und Bundesland, Statusquelle.
+      Stammdaten der Stammquelle, Betreiber, Kreis und Bundesland, Zugangshinweis, Statusquelle.
     meta: {export: dim_ladepunkt.parquet, order_by: master_id}
     columns:
       - name: master_id
@@ -69,6 +69,14 @@ models:
               arguments:
                 to: ref('dim_betreiber')
                 field: betreiber_name
+      - name: zugang_hinweis
+        description: >
+          Hinweis auf eingeschränkten Zugang aus dem Standortnamen ('privat / Mitarbeiter' oder
+          'eingeschränkt (Kunden, Firma, Fuhrpark)'); leer = kein Hinweis.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['privat / Mitarbeiter', 'eingeschränkt (Kunden, Firma, Fuhrpark)']
       - name: status_quelle
         description: Quelle, deren dyn-Daten für diesen Ladepunkt zählen.
       - name: n_quellen
@@ -120,6 +128,14 @@ models:
               arguments:
                 values: ['Normalladepunkt (bis 22 kW)', 'Schnellladepunkt (über 22 bis 149 kW)', 'HPC 150-299 kW',
                          'HPC 300-349 kW', 'HPC ab 350 kW', 'unbekannt']
+      - name: zugang_hinweis
+        description: >
+          Hinweis auf eingeschränkten Zugang aus dem Standortnamen ('privat / Mitarbeiter' oder
+          'eingeschränkt (Kunden, Firma, Fuhrpark)'); leer = kein Hinweis.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['privat / Mitarbeiter', 'eingeschränkt (Kunden, Firma, Fuhrpark)']
       - name: kategorie
         description: Statuskategorie aus Silver (frei, belegt, ausser_betrieb, unbekannt).
       - name: seit
@@ -156,6 +172,14 @@ models:
               arguments:
                 values: ['Normalladepunkt (bis 22 kW)', 'Schnellladepunkt (über 22 bis 149 kW)', 'HPC 150-299 kW',
                          'HPC 300-349 kW', 'HPC ab 350 kW', 'unbekannt']
+      - name: zugang_hinweis
+        description: >
+          Hinweis auf eingeschränkten Zugang aus dem Standortnamen ('privat / Mitarbeiter' oder
+          'eingeschränkt (Kunden, Firma, Fuhrpark)'); leer = kein Hinweis.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['privat / Mitarbeiter', 'eingeschränkt (Kunden, Firma, Fuhrpark)']
       - name: beginn
         data_tests: [not_null]
       - name: ende
@@ -187,6 +211,14 @@ models:
         data_tests: [not_null]
       - name: ladepunkt_kategorie
         data_tests: [not_null]
+      - name: zugang_hinweis
+        description: >
+          Hinweis auf eingeschränkten Zugang aus dem Standortnamen ('privat / Mitarbeiter' oder
+          'eingeschränkt (Kunden, Firma, Fuhrpark)'); leer = kein Hinweis.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['privat / Mitarbeiter', 'eingeschränkt (Kunden, Firma, Fuhrpark)']
       - name: tag_abgeschlossen
         description: Der Tag liegt vollständig vor dem Stand.
 
@@ -202,28 +234,113 @@ models:
         data_tests: [not_null]
       - name: n_tage
         description: Tage mit Statusdaten im Monat.
+      - name: zugang_hinweis
+        description: >
+          Hinweis auf eingeschränkten Zugang aus dem Standortnamen ('privat / Mitarbeiter' oder
+          'eingeschränkt (Kunden, Firma, Fuhrpark)'); leer = kein Hinweis.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['privat / Mitarbeiter', 'eingeschränkt (Kunden, Firma, Fuhrpark)']
 
   - name: agg_bestand_monat
     description: >
-      Bestand realer Ladepunkte zum Stichtag je Monat, Quelle (Stammquelle), Betreiber, Bundesland und Kategorie;
+      Bestand realer Ladepunkte zum Stichtag je Monat, Quelle (Stammquelle), Betreiber, Bundesland, Kategorie und
+      Zugangshinweis;
       Zu- und Abgänge gegenüber dem Vormonat.
     meta: {export: agg_bestand_monat.parquet,
-           order_by: "monat, quelle, betreiber_name, betreiber_id, bundesland, ladepunkt_kategorie"}
+           order_by: "monat, quelle, betreiber_name, betreiber_id, bundesland, ladepunkt_kategorie, zugang_hinweis"}
     columns:
       - name: monat
         data_tests: [not_null]
       - name: ladepunkte
         data_tests: [not_null]
+      - name: zugang_hinweis
+        description: >
+          Hinweis auf eingeschränkten Zugang aus dem Standortnamen ('privat / Mitarbeiter' oder
+          'eingeschränkt (Kunden, Firma, Fuhrpark)'); leer = kein Hinweis.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['privat / Mitarbeiter', 'eingeschränkt (Kunden, Firma, Fuhrpark)']
+
+  - name: fct_preis
+    description: >
+      Preisverlauf je realem Ladepunkt: ein Abschnitt (gueltig_von bis gueltig_bis) je echter Preisänderung.
+      Preisquelle ist die Stammquelle, wenn sie Preise liefert, sonst die Statusquelle; dyn vor stat, bei mehreren
+      passenden Preiszeilen die günstigste, Tageszeit 12 Uhr Ortszeit. Ein neu veröffentlichter Stand mit gleichem
+      Preis beginnt keinen neuen Abschnitt.
+    meta: {export: fct_preis.parquet, order_by: "master_id, gueltig_von"}
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "master_id || ':' || nr"
+    columns:
+      - name: master_id
+        description: Realer Ladepunkt (dim_ladepunkt).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_ladepunkt')
+                field: master_id
+      - name: nr
+        description: Laufende Nummer des Abschnitts je Ladepunkt (1 = erster bekannter Preis).
+        data_tests: [not_null]
+      - name: gueltig_von
+        description: Ab hier gilt der Preis (erster Abschnitt - erster Preisstand; gilt auch für die Zeit davor).
+        data_tests: [not_null]
+      - name: gueltig_bis
+        description: Beginn des nächsten Abschnitts; leer = gilt noch.
+      - name: ist_aenderung
+        description: >
+          Abschnitt beginnt mit einer echten Preisänderung: nr > 1 und gleiche Herkunft (dyn/stat) wie davor.
+          Der einmalige Wechsel von stat zu dyn (erster dyn-Preis) beginnt einen Abschnitt, zählt aber nicht.
+      - name: quelle
+        description: Angebot, aus dem die Preise stammen (Stammquelle, sonst Statusquelle).
+        data_tests: [not_null]
+      - name: preis_quelle
+        description: dyn oder stat zu Beginn des Abschnitts.
+      - name: kwh_preis
+        description: Preis je kWh (ab Minute 0).
+      - name: minuten_preis
+        description: Preis je Minute ab Minute 0.
+      - name: blockier_preis
+        description: Minutenpreis über 0, der erst ab blockier_ab_min gilt (Blockiergebühr).
+      - name: grundpreis
+        description: Grundpreis bzw. Pauschale je Ladevorgang.
+      - name: tageszeitabhaengig
+        description: Es gibt Preiszeilen mit Tageszeitfenster; die Werte gelten um 12 Uhr.
+      - name: zugang_hinweis
+        description: >
+          Hinweis auf eingeschränkten Zugang aus dem Standortnamen ('privat / Mitarbeiter' oder
+          'eingeschränkt (Kunden, Firma, Fuhrpark)'); leer = kein Hinweis.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['privat / Mitarbeiter', 'eingeschränkt (Kunden, Firma, Fuhrpark)']
 
   - name: agg_preis_monat
     description: >
-      Preise zum Stichtag (12 Uhr) je Monat, Quelle, Betreiber und Kategorie: Median/Min/Max kWh-Preis, Anteile mit
-      Minuten-, Blockier- und tageszeitabhängigem Preis, Zahl der Preisänderungen im Monat.
-    meta: {export: agg_preis_monat.parquet, order_by: "monat, quelle, betreiber_name, betreiber_id, ladepunkt_kategorie"}
+      Preise zum Stichtag je Monat, Quelle (Stammquelle), Betreiber, Kategorie und Zugangshinweis aus fct_preis:
+      Median/Min/Max kWh-Preis, Anteile mit Minuten-, Blockier- und tageszeitabhängigem Preis, Zahl der
+      Preisänderungen im Monat (Abschnitte von fct_preis, die im Monat beginnen).
+    meta: {export: agg_preis_monat.parquet,
+           order_by: "monat, quelle, betreiber_name, betreiber_id, ladepunkt_kategorie, zugang_hinweis"}
     columns:
       - name: monat
         data_tests: [not_null]
       - name: mit_preis
         description: Ladepunkte mit bekanntem Preis.
+      - name: preisaenderungen
+        description: Echte Preisänderungen (fct_preis.ist_aenderung) mit Beginn im Monat.
       - name: kwh_median_aenderung
         description: Änderung des kWh-Medians gegenüber dem Vormonat derselben Gruppe.
+      - name: zugang_hinweis
+        description: >
+          Hinweis auf eingeschränkten Zugang aus dem Standortnamen ('privat / Mitarbeiter' oder
+          'eingeschränkt (Kunden, Firma, Fuhrpark)'); leer = kein Hinweis.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['privat / Mitarbeiter', 'eingeschränkt (Kunden, Firma, Fuhrpark)']

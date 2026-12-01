@@ -44,7 +44,7 @@ WITH pc AS (SELECT * RENAME (quelle AS betreiber) FROM {{ ref('fct_status_interv
                CAST(timezone('{{ tz }}', beginn) AS TIME) AS t_tag FROM lv),
      pz_out AS ({{ preise_zu('pz_in') }})
 SELECT lv.datum, z.master_id, coalesce(z.ist_statusquelle, false) AS ist_statusquelle,
-       coalesce(k.ladepunkt_kategorie, 'unbekannt') AS ladepunkt_kategorie, k.current_type,
+       coalesce(k.ladepunkt_kategorie, 'unbekannt') AS ladepunkt_kategorie, k.current_type, k.zugang_hinweis,
        lv.betreiber AS quelle, lv.point_id, k.betreiber_id, k.betreiber_name,
        lv.* EXCLUDE (datum, betreiber, point_id), lv.grund IS NULL AS plausibel,
        p.preis_quelle, p.kwh_preis, p.minuten_preis, p.blockier_preis, p.blockier_ab_min, p.grundpreis,
@@ -52,6 +52,6 @@ SELECT lv.datum, z.master_id, coalesce(z.ist_statusquelle, false) AS ist_statusq
 FROM lv JOIN pz_in i ON i.betreiber = lv.betreiber AND i.point_id = lv.point_id AND i.t = lv.beginn
 LEFT JOIN pz_out p USING (id)
 LEFT JOIN {{ ref('int_zuordnung') }} z ON z.betreiber = lv.betreiber AND z.point_id = lv.point_id
-LEFT JOIN (SELECT l.betreiber, l.point_id, l.ladepunkt_kategorie, l.current_type, b.betreiber_id, b.betreiber_name
+LEFT JOIN (SELECT l.betreiber, l.point_id, l.ladepunkt_kategorie, l.current_type, l.zugang_hinweis, b.betreiber_id, b.betreiber_name
            FROM {{ ref('int_lp') }} l LEFT JOIN {{ ref('int_bz') }} b USING (betreiber, point_id)) k
        ON k.betreiber = lv.betreiber AND k.point_id = lv.point_id

@@ -1,4 +1,5 @@
-# Gold-Schicht als dbt-Projekt (Umbau von etl/transform/build_gold.py; Etappe 1 Stammdaten, Etappe 2 fct_/agg_).
+# Gold-Schicht als dbt-Projekt (Umbau von etl/transform/build_gold.py; Etappe 1 Stammdaten, Etappe 2 fct_/agg_,
+# Etappe 3 fct_preis, Zugangshinweis).
 # Start nur über etl/transform/build_gold_dbt.py: setzt die Pfade, baut, testet und schreibt danach die Parquet-Dateien.
 name: mobilithek_gold
 version: "1.0"

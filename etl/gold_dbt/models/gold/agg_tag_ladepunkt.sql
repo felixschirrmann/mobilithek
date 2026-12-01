@@ -28,7 +28,7 @@ WITH t AS (SELECT datum, d1, epoch(least(d1, {{ stand() }}) - d0) AS tag_s
            GROUP BY ALL)
 SELECT i.datum, z.master_id, coalesce(z.ist_statusquelle, false) AS ist_statusquelle,
        i.betreiber AS quelle, i.point_id, b.betreiber_id, b.betreiber_name,
-       coalesce(k.ladepunkt_kategorie, 'unbekannt') AS ladepunkt_kategorie, k.current_type,
+       coalesce(k.ladepunkt_kategorie, 'unbekannt') AS ladepunkt_kategorie, k.current_type, k.zugang_hinweis,
        coalesce(l.n_ladevorgaenge, 0) AS n_ladevorgaenge, coalesce(l.n_unplausibel, 0) AS n_unplausibel,
        l.dauer_mittel_min, l.dauer_median_min, coalesce(l.ladezeit_h, 0) AS ladezeit_h,
        round(100 * coalesce(i.belegt_s, 0) / nullif(coalesce(i.frei_s, 0) + coalesce(i.belegt_s, 0), 0), 2) AS auslastung_pct,

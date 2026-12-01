@@ -7,6 +7,7 @@ WITH t AS (SELECT strftime(datum, '%Y-%m') AS monat, betreiber, point_id, any_va
                   bool_or(ist_statusquelle) AS ist_statusquelle,
                   arg_max(betreiber_id, datum) AS betreiber_id, arg_max(betreiber_name, datum) AS betreiber_name,
                   any_value(ladepunkt_kategorie) AS ladepunkt_kategorie, any_value(current_type) AS current_type,
+                  any_value(zugang_hinweis) AS zugang_hinweis,
                   count(*) AS n_tage, sum(n_ladevorgaenge) AS n_ladevorgaenge, sum(n_unplausibel) AS n_unplausibel,
                   sum(ladezeit_h) AS ladezeit_h, sum(frei_s) AS frei_s, sum(belegt_s) AS belegt_s, sum(ladend_s) AS ladend_s,
                   sum(ausser_betrieb_s) AS ausser_betrieb_s, sum(unbekannt_s) AS unbekannt_s,
@@ -20,7 +21,7 @@ WITH t AS (SELECT strftime(datum, '%Y-%m') AS monat, betreiber, point_id, any_va
            WHERE plausibel AND strftime(datum, '%Y-%m') BETWEEN '{{ m0 }}' AND '{{ m1 }}'
            GROUP BY ALL)
 SELECT t.monat, t.master_id, t.ist_statusquelle, t.betreiber AS quelle, t.point_id,
-       t.betreiber_id, t.betreiber_name, t.ladepunkt_kategorie, t.current_type, t.n_tage,
+       t.betreiber_id, t.betreiber_name, t.ladepunkt_kategorie, t.current_type, t.zugang_hinweis, t.n_tage,
        t.n_ladevorgaenge, t.n_unplausibel, l.dauer_mittel_min, l.dauer_median_min, t.ladezeit_h,
        round(100 * t.belegt_s / nullif(t.frei_s + t.belegt_s, 0), 2) AS auslastung_pct,
        round(100 * t.ladend_s / nullif(t.frei_s + t.belegt_s, 0), 2) AS ladend_pct,

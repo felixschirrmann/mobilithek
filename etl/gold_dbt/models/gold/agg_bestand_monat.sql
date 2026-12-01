@@ -1,4 +1,4 @@
--- Bestand je Monat (Stichtag), Quelle, Betreiber, Bundesland und Kategorie: Ladepunkte, AC/DC, Leistung, Stecker,
+-- Bestand je Monat (Stichtag), Quelle, Betreiber, Bundesland, Kategorie und Zugangshinweis: Ladepunkte, AC/DC, Leistung, Stecker,
 -- Zu- und Abgänge gegenüber dem Vormonat (Zugänge nur bei Quellen, die im Vormonat schon geliefert haben)
 WITH v AS (SELECT b.*, ma.betreiber FROM {{ ref('int_bestand') }} b JOIN {{ ref('int_master') }} ma USING (master_id)),
      monate AS (SELECT * FROM {{ ref('int_monate') }}),
@@ -11,7 +11,7 @@ WITH v AS (SELECT b.*, ma.betreiber FROM {{ ref('int_bestand') }} b JOIN {{ ref(
               UNION ALL SELECT monat, master_id, 0, 1, 0 FROM zu
               UNION ALL SELECT monat, master_id, 0, 0, 1 FROM ab)
 SELECT m.monat_txt AS monat, m.stichtag, ma.betreiber AS quelle, ma.betreiber_id, ma.betreiber_name,
-       coalesce(ma.bundesland, 'unbekannt') AS bundesland, ma.ladepunkt_kategorie,
+       coalesce(ma.bundesland, 'unbekannt') AS bundesland, ma.ladepunkt_kategorie, ma.zugang_hinweis,
        CAST(sum(a.bestand) AS INTEGER) AS ladepunkte,
        CAST(coalesce(sum(a.bestand) FILTER (WHERE ma.current_type = 'ac'), 0) AS INTEGER) AS ac,
        CAST(coalesce(sum(a.bestand) FILTER (WHERE ma.current_type = 'dc'), 0) AS INTEGER) AS dc,

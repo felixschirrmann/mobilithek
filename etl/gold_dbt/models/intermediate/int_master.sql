@@ -8,9 +8,9 @@ WITH z AS (SELECT * FROM {{ ref('int_zuordnung') }}),
      e AS (SELECT z.master_id, min(lp.erstmals) erstmals FROM z JOIN lp USING (betreiber, point_id) GROUP BY 1)
 SELECT z.master_id, lp.evse_id, lp.betreiber, lp.point_id, lp.station_id, lp.site_id, q.aktiv,
        e.erstmals, CASE WHEN NOT q.aktiv THEN lp.entfernt END AS entfernt,
-       lp.current_type, lp.max_power_kw, lp.ladepunkt_kategorie, lp.connectors, lp.number_of_connectors, lp.usage_type,
+       lp.current_type, lp.max_power_kw, lp.ladepunkt_kategorie, lp.connectors, lp.number_of_connectors,
        lp.betreiber_id, lp.betreiber_id_herkunft, lp.betreiber_name, lp.betreiber_name_quelle,
-       lp.operator_id, lp.operator_name, lp.site_name, lp.street, lp.postcode, lp.city, lp.lat, lp.lon,
+       lp.operator_id, lp.operator_name, lp.site_name, lp.zugang_hinweis, lp.street, lp.postcode, lp.city, lp.lat, lp.lon,
        lp.kreis_id, lp.kreis, lp.bundesland_id, lp.bundesland, lp.geo_quelle, lp.bnetza_id,
        lp.aggregator, q.status_betreiber, q.status_point_id, q.n_quellen, q.quellen
 FROM z JOIN lp USING (betreiber, point_id) JOIN q USING (master_id) JOIN e USING (master_id)

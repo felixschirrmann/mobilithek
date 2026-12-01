@@ -53,7 +53,7 @@ l{{ i }} AS (
     GROUP BY ALL),
 o{{ i }} AS MATERIALIZED (
     SELECT DATE '{{ d }}' AS datum, p.betreiber AS quelle, p.point_id, b.betreiber_id, b.betreiber_name,
-           coalesce(k.ladepunkt_kategorie, 'unbekannt') AS ladepunkt_kategorie,
+           coalesce(k.ladepunkt_kategorie, 'unbekannt') AS ladepunkt_kategorie, k.zugang_hinweis,
            p.status, p.kategorie, p.operation_status,
            p.seit, p.von, p.bis, epoch(p.bis - p.von) AS dauer_s, coalesce(l.luecke_s, 0) AS luecke_s,
            p.letztes AND {{ d1 }} > {{ stand() }} AS offen, p.letztes
