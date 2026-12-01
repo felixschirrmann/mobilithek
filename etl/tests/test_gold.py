@@ -65,6 +65,8 @@ POINTS = [("op", "A", "DE*OPR*E1", 11), ("op", "B", "DE*OPR*E2", 150), ("op", "C
 # gemeldete Betreibernamen je Quelle (Standort); Korrekturregel für die ID DE*GAP
 NAMEN = {"op": "Operator  GmbH", "agg": "Sammel AG", "gap": "gap ort 1"}
 KORREKTUR = """betreiber_id,name_muster,betreiber_name,hinweis
+,Operator%,{owner},Test: ohne owner_name übersprungen
+DE*GAP,,{owner},Test: gemeldeter owner_name (nur dbt-Weg)
 DE*GAP,,Gap ({id}),Test
 """
 
@@ -116,7 +118,7 @@ def make_fixture(root: Path):
     pq.write_table(table([{**base(b), "site_id": f"S{p}", "station_id": f"T{p}"} for b, p, e, kw in POINTS], DIM_STATION),
                    silver / "dim_station.parquet")
     pq.write_table(table([{**base(b), "site_id": f"S{p}", "operator_name": NAMEN[b], "lat": 52.52, "lon": 13.40,
-                           "postcode": "10115", "city": "Berlin",
+                           "postcode": "10115", "city": "Berlin", "owner_name": " Gap  Stadtwerke GmbH" if b == "gap" else None,
                            "site_name": "Parkplatz nur für Mitarbeiter" if p == "G" else f"Ladepark {p}"}
                           for b, p, e, kw in POINTS], DIM_STANDORT),
                    silver / "dim_standort.parquet")
@@ -250,14 +252,15 @@ def run_all():
         # Betreiber: ID aus der EVSE-ID, Name in häufigster Schreibweise bzw. aus der Korrekturregel;
         # die Dublette beim Sammelanbieter bekommt den Betreiber des realen Ladepunkts
         bt = {r["point_id"]: (r["betreiber_id"], r["betreiber_name"]) for r in m}
-        assert bt["A"] == ("DE*OPR", "Operator  GmbH".replace("  ", " ")) and bt["G"] == ("DE*GAP", "Gap (DE*GAP)")
+        g_name = "Gap Stadtwerke GmbH" if DBT else "Gap (DE*GAP)"  # {owner}-Regel nur im dbt-Weg
+        assert bt["A"] == ("DE*OPR", "Operator  GmbH".replace("  ", " ")) and bt["G"] == ("DE*GAP", g_name)
         assert next(r for r in m if r["point_id"] == "G")["betreiber_name_quelle"] == "korrektur"
         assert z["A2"]["betreiber_name"] == "Operator GmbH" and lv["A2"]["betreiber_name"] == "Operator GmbH"
         for t in ("fct_ladevorgang/*/*.parquet", "fct_status_intervall/*/*.parquet", "agg_tag_ladepunkt/*/*.parquet",
                   "agg_monat_ladepunkt/*/*.parquet", "agg_bestand_monat.parquet", "agg_preis_monat.parquet"):
             assert all(r["betreiber_id"] and r["betreiber_name"] and r["quelle"] for r in rows(gold, t, order="1")), t
         bs = {r["betreiber_name"]: r for r in rows(gold, "dim_betreiber.parquet", order="1")}
-        assert bs["Operator GmbH"]["ladepunkte_aktiv"] == 5 and bs["Gap (DE*GAP)"]["betreiber_ids"] == "DE*GAP"
+        assert bs["Operator GmbH"]["ladepunkte_aktiv"] == 5 and bs[g_name]["betreiber_ids"] == "DE*GAP"
         print("ok   Betreiber in allen Tabellen, Korrekturregel")
 
         # Tageswerte: A am 29.11. (ab 13:22 Ortszeit erfasst): 1 Vorgang; Abdeckung < 100 %, 30.11. offen

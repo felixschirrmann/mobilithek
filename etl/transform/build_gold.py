@@ -303,7 +303,7 @@ class Gold:
                  r AS (SELECT d.betreiber, d.point_id,
                               arg_min(replace(g.betreiber_name, '{id}', coalesce(d.betreiber_id, '?')), g.nr) name_regel
                        FROM d JOIN regeln g ON (g.betreiber_id IS NULL OR g.betreiber_id = d.betreiber_id)
-                                           AND (g.name_muster IS NULL OR d.name_roh ILIKE g.name_muster)
+                                           AND (g.name_muster IS NULL OR d.name_roh ILIKE g.name_muster) AND g.betreiber_name NOT LIKE '%{owner}%'
                        GROUP BY ALL),
                  v AS (SELECT nk, arg_max(name_roh, n) name_haeufig
                        FROM (SELECT nk, name_roh, count(*) n FROM d WHERE nk IS NOT NULL GROUP BY ALL) GROUP BY nk),

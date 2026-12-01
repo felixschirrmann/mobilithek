@@ -1,9 +1,11 @@
 # Korrekturen für betreiber_name (db/SCHEMA.md 4.9). Die erste passende Zeile gilt.
 # betreiber_id   Betreiberkennung wie DE*GCE; leer = jede
 # name_muster    gemeldeter Name, SQL-LIKE ohne Groß-/Kleinschreibung, % = beliebig; leer = jeder
-# betreiber_name einheitlicher Name; {id} wird durch die Betreiber-ID ersetzt
+# betreiber_name einheitlicher Name; {id} wird durch die Betreiber-ID ersetzt, {owner} durch den gemeldeten
+#                owner_name (Regel gilt nur, wenn owner_name gefüllt ist)
 betreiber_id,name_muster,betreiber_name,hinweis
 DE*GCE,,Volkswagen Group Charging,Name enthält je Ladepunkt das Parkhaus bzw. den Parkplatz
 ,ALDI SE & Co. KG%,ALDI SE & Co. KG,Ortsangabe im Namen
-,Ladenetz,Ladenetz ({id}),Ladenetz meldet nur den Verbundnamen; die ID unterscheidet die Stadtwerke
+,Ladenetz,{owner},Ladenetz meldet nur den Verbundnamen; den Betreiber (meist Stadtwerke) nennt owner_name
+,Ladenetz,Ladenetz ({id}),Ersatz ohne owner_name: die ID unterscheidet die Stadtwerke
 ,enercity%,enercity,Schreibweisen enercity-Ladestation / Enercity
