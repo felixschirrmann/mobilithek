@@ -1,6 +1,6 @@
 # Datenmodell – Mobilithek AFIR-Ladedaten
 
-**Status: v2 freigegeben** · 29.11.2026, 15:45 Uhr · 3_gold ergänzt 30.11.2026 · Betreiber (4.9) ergänzt 30.11.2026 abends · Preisverlauf `fct_preis`, Zugangshinweis (4.7, 4.10) 1.12.2026
+**Status: v2 freigegeben** · 29.11.2026, 15:45 Uhr · 3_gold ergänzt 30.11.2026 · Betreiber (4.9) ergänzt 30.11.2026 abends · Preisverlauf `fct_preis`, Zugangshinweis (4.7, 4.10) 1.12.2026 · Spalten aller Gold-Tabellen (6.1–6.12) 2.12.2026
 
 Grundlage: Bestandsaufnahme aller bisher gelieferten Rohdaten
 - statisch: 43 Betreiber, Vollbestände mit zusammen 74.076 Standorten, 94.864 Säulen, 202.336 Ladepunkten
@@ -84,7 +84,7 @@ flowchart LR
   ipr --> lv & fp
   imon --> pm & best
   lue --> si
-  si --> lv & tag
+  si --> lv & tag & glp
   lv --> tag & mon
   tag --> mon
   fp --> pm
@@ -95,7 +95,8 @@ flowchart LR
 Kurz: **Bestand und Stammdaten** in Gold kommen aus stat, **Status, Ladevorgänge und Auslastung** aus dyn (mit
 Merkmalen aus stat), **Preise** aus beiden (dyn vor stat). Fast alles läuft über den realen Ladepunkt (`int_master`,
 `master_id`); nur `fct_status_intervall` (Silver `status_events`) und `fct_abruf_luecke` (Abrufprotokoll) lesen ihre
-Quelle direkt. Herkunft je Gold-Tabelle: Abschnitt 6.
+Quelle direkt. `dim_ladepunkt` nimmt zusätzlich den aktuellen Status aus `fct_status_intervall` und wird deshalb als
+letztes gebaut. Herkunft je Gold-Tabelle: Abschnitt 6.
 
 ## 2. Befunde, die das Schema bestimmen
 
@@ -413,11 +414,13 @@ Tabellennamen (seit 30.11.2026): **`dim_`** = Stammdaten (wer/was/wo), **`fct_`*
 Achtung: `dim_ladepunkt` gibt es in beiden Schichten – in 2_silver mit Verlauf je Angebot, in 3_gold ein Eintrag
 je realem Ladepunkt ohne Dubletten.
 
+Übersicht; alle Spalten je Tabelle in 6.1–6.12 weiter unten.
+
 | Tabelle | Herkunft | Ablage | Inhalt |
 |---|---|---|---|
 | `dim_abo` | config.toml, Abrufprotokoll | `dim_abo.parquet` | Quelle, Abostart, Sammelanbieter ja/nein, dyn-Abo ja/nein |
 | `fct_abruf_luecke` | Abrufprotokoll (dyn-Abos) | `fct_abruf_luecke.parquet` | Quelle, von, bis, Dauer (nur > 60 min) |
-| `dim_ladepunkt` | **stat** (`status_quelle`: Angebot mit dyn-Abo, nicht ob Meldungen kommen) | `dim_ladepunkt.parquet` | ein Eintrag je realem Ladepunkt (`master_id` = EVSE-ID ohne `*`, sonst `quelle:point_id`): Stammdaten der Stammquelle, Betreiber mit `betreiber_id_herkunft` und `betreiber_name_quelle`, gemeldete `operator_id`/`operator_name`, Kreis, Bundesland, `geo_quelle`, Statusquelle (`status_quelle`, `status_point_id`), Anzahl/Liste der Quellen, `aktiv`, `erstmals`, `entfernt`, `zugang_hinweis` (4.10) |
+| `dim_ladepunkt` | **stat**; aktueller Status **dyn** (`status_quelle`: Angebot mit dyn-Abo, nicht ob Meldungen kommen) | `dim_ladepunkt.parquet` | ein Eintrag je realem Ladepunkt (`master_id` = EVSE-ID ohne `*`, sonst `quelle:point_id`): Stammdaten der Stammquelle, Betreiber mit `betreiber_id_herkunft` und `betreiber_name_quelle`, gemeldete `operator_id`/`operator_name`, Kreis, Bundesland, `geo_quelle`, Statusquelle (`status_quelle`, `status_point_id`), Anzahl/Liste der Quellen, `aktiv`, `erstmals`, `entfernt`, `zugang_hinweis` (4.10), aktueller Status (`status_aktuell`, `status_kategorie`, `status_seit`) |
 | `map_ladepunkt_zuordnung` | **stat** | `map_ladepunkt_zuordnung.parquet` | jede (quelle, point_id) → `master_id`, Betreiber, `ist_stammquelle`, `ist_statusquelle` (Betreiber mit dyn-Daten vor Sammelanbieter) |
 | `dim_betreiber` | **stat** | `dim_betreiber.parquet` | je `betreiber_name`: Herkunft des Namens, Ladepunkte (aktiv/gesamt), Betreiber-IDs, Quellen, Anzahl gemeldeter Namensvarianten und die 5 häufigsten |
 | `fct_status_intervall` | **dyn** (`status_events`), Merkmale aus stat | `fct_status_intervall/datum=…/` | je Ladepunkt und Tag: Status, Kategorie, `seit` (echte Meldung), `von`/`bis` (an Mitternacht und Abostart geschnitten), `dauer_s`, `luecke_s`, `offen`, `letztes` |
@@ -439,3 +442,235 @@ FROM 'db/3_gold/fct_ladevorgang/*/*.parquet' WHERE plausibel AND ist_statusquell
 SELECT betreiber_name, sum(ladepunkte) ladepunkte
 FROM 'db/3_gold/agg_bestand_monat.parquet' WHERE monat = '2026-11' GROUP BY 1 ORDER BY 2 DESC LIMIT 20;
 ```
+
+### Gemeinsame Spalten der Gold-Tabellen
+
+Diese Spalten kommen in mehreren Tabellen vor und bedeuten überall dasselbe. Merkmale wie Betreiber, Kategorie und
+Zugangshinweis stehen fertig in jeder Tabelle, damit man für die meisten Auswertungen keinen Join braucht. Herkunft:
+**stat** = Stammdaten, **dyn** = Statusmeldungen, **abgeleitet** = in Gold berechnet.
+
+| Spalte | Typ | Bedeutung | Herkunft |
+|---|---|---|---|
+| quelle | VARCHAR | Mobilithek-Angebot (Abo-Name ohne `_dyn`/`_stat`); heißt in 2_silver `betreiber` | Abo |
+| point_id | VARCHAR | Ladepunkt-ID im Angebot; nur zusammen mit `quelle` eindeutig | stat / dyn |
+| master_id | VARCHAR | realer Ladepunkt: EVSE-ID ohne Sonderzeichen in Großbuchstaben, sonst `quelle:point_id` (4.3) | abgeleitet |
+| ist_statusquelle | BOOLEAN | diese Angebotszeile liefert die zählenden Statusdaten ihres realen Ladepunkts; ohne Dubletten auswerten: `WHERE ist_statusquelle` | abgeleitet |
+| betreiber_id | VARCHAR | Betreiberkennung `CC*XXX` aus der EVSE-ID, sonst aus `point_id` bzw. `operator_id`; oft die einer Plattform (4.9) | stat |
+| betreiber_name | VARCHAR | bereinigter Betreibername, für alle Quellen eines realen Ladepunkts gleich (4.9) | stat |
+| ladepunkt_kategorie | VARCHAR | Leistungsklasse nach `max_power_kw`, `unbekannt` ohne Leistungsangabe (4.6) | stat |
+| current_type | VARCHAR | `ac`, `dc` (selten `extendedG`) | stat |
+| zugang_hinweis | VARCHAR | `privat / Mitarbeiter`, `eingeschränkt (Kunden, Firma, Fuhrpark)`, leer = kein Hinweis (4.10) | stat |
+
+### 6.1 `dim_abo` – eine Zeile je Mobilithek-Angebot
+Schlüssel: `quelle`
+
+| Spalte | Typ | Bedeutung | Herkunft |
+|---|---|---|---|
+| quelle | VARCHAR | Mobilithek-Angebot | config.toml |
+| abostart | TIMESTAMPTZ | erster Abruf des dyn-Abos mit Daten (HTTP 200); bleibt erhalten, auch wenn das Abrufprotokoll rotiert wird; leer ohne dyn-Daten | Abrufprotokoll |
+| aggregator | BOOLEAN | Sammelanbieter (meldet Ladepunkte mehrerer Betreiber) | config.toml |
+| dyn_abo | BOOLEAN | aktives dyn-Abo in der Konfiguration | config.toml |
+
+### 6.2 `fct_abruf_luecke` – eine Zeile je Abruflücke über 60 Minuten
+Schlüssel: (`quelle`, `von`)
+
+| Spalte | Typ | Bedeutung | Herkunft |
+|---|---|---|---|
+| quelle | VARCHAR | Mobilithek-Angebot (nur dyn-Abos) | Abrufprotokoll |
+| von | TIMESTAMPTZ | letzter erfolgreicher Abruf (HTTP 200, 204 oder 304) vor der Lücke | Abrufprotokoll |
+| bis | TIMESTAMPTZ | nächster erfolgreicher Abruf; bei einer noch offenen Lücke der Stand | Abrufprotokoll |
+| dauer_min | DOUBLE | Länge der Lücke in Minuten | abgeleitet |
+
+### 6.3 `dim_ladepunkt` (stat, aktueller Status dyn) – eine Zeile je realem Ladepunkt
+Schlüssel: `master_id`. Stammdaten stammen aus der Stammquelle (aktiv vor entfernt, Betreiber vor Sammelanbieter).
+Der aktuelle Status (`status_…`) stammt aus dem offenen Abschnitt in `fct_status_intervall` desselben Laufs; `dim_ladepunkt`
+wird deshalb als letztes Modell gebaut. Nur Ladepunkte in Betrieb: `WHERE aktiv AND status_kategorie IN ('frei', 'belegt')`.
+
+| Spalte | Typ | Bedeutung | Herkunft |
+|---|---|---|---|
+| master_id | VARCHAR | realer Ladepunkt (siehe gemeinsame Spalten) | abgeleitet |
+| evse_id | VARCHAR | EVSE-ID wie gemeldet; leer, wenn die Quelle keine liefert (dann steht sie oft in `point_id`) | stat |
+| quelle, point_id, station_id, site_id | VARCHAR | Stammquelle und ihre IDs für Ladepunkt, Säule und Standort | stat |
+| aktiv | BOOLEAN | in der letzten Stammdaten-Lieferung mindestens einer Quelle enthalten | stat |
+| erstmals | TIMESTAMPTZ | erste Lieferung durch irgendeine Quelle | stat |
+| entfernt | TIMESTAMPTZ | ab hier in keiner Quelle mehr geliefert; nur bei `aktiv = false` | stat |
+| current_type, max_power_kw | VARCHAR, DOUBLE | Stromart und höchste Ladeleistung in kW | stat |
+| ladepunkt_kategorie | VARCHAR | Leistungsklasse (4.6) | abgeleitet |
+| connectors | VARCHAR | Steckertypen, kommagetrennt (`iec62196T2`, `iec62196T2COMBO`, `chademo`, `domesticF` …) | stat |
+| number_of_connectors | INTEGER | Anzahl Stecker | stat |
+| betreiber_id | VARCHAR | Betreiberkennung (4.9) | stat |
+| betreiber_id_herkunft | VARCHAR | woraus `betreiber_id` stammt: `evse`, `point_id` oder `operator_id` | abgeleitet |
+| betreiber_name | VARCHAR | bereinigter Betreibername (4.9) | stat |
+| betreiber_name_quelle | VARCHAR | wie der Name entstand: `korrektur`, `gemeldet`, `id` oder `quelle` (4.9) | abgeleitet |
+| operator_id, operator_name | VARCHAR | Betreiber wie gemeldet (Säule vor Standort) | stat |
+| site_name | VARCHAR | Standortname | stat |
+| zugang_hinweis | VARCHAR | aus `site_name` (4.10) | abgeleitet |
+| street, postcode, city, lat, lon | VARCHAR, DOUBLE | Adresse und Koordinaten (Säule vor Standort) | stat |
+| kreis_id, kreis, bundesland_id, bundesland | VARCHAR | NUTS-3-Kreis und Bundesland (NUTS 2024, 4.8) | abgeleitet |
+| geo_quelle | VARCHAR | `koordinaten` (Punkt im Kreis), `naechster_punkt` (knapp außerhalb, z. B. Küste), `nuts_gemeldet`, leer = unbekannt | abgeleitet |
+| bnetza_id | VARCHAR | Kennung der Säule bei der Bundesnetzagentur, wenn gemeldet | stat |
+| aggregator | BOOLEAN | Stammquelle ist ein Sammelanbieter | config.toml |
+| status_quelle, status_point_id | VARCHAR | Angebot (und dessen ID), dessen dyn-Daten für diesen Ladepunkt zählen. Sagt nur, dass ein dyn-Abo besteht, nicht ob tatsächlich Meldungen kommen | abgeleitet |
+| status_aktuell | VARCHAR | aktueller Statuswert der Statusquelle (`available`, `charging`, `outOfOrder` …); leer = keine Statusdaten | dyn |
+| status_kategorie | VARCHAR | Kategorie des aktuellen Status: `frei`, `belegt`, `ausser_betrieb`, `unbekannt` (4.1); leer = keine Statusdaten | dyn |
+| status_seit | TIMESTAMPTZ | seit wann der aktuelle Status gilt (Zeitpunkt der Meldung) | dyn |
+| n_quellen, quellen | BIGINT, VARCHAR | Anzahl und Liste der Angebote, die diesen Ladepunkt melden | abgeleitet |
+
+### 6.4 `map_ladepunkt_zuordnung` (stat) – eine Zeile je Ladepunkt eines Angebots
+Schlüssel: (`quelle`, `point_id`). Auch entfernte Ladepunkte.
+
+| Spalte | Typ | Bedeutung | Herkunft |
+|---|---|---|---|
+| quelle, point_id | VARCHAR | Angebotszeile | stat |
+| master_id | VARCHAR | zugehöriger realer Ladepunkt | abgeleitet |
+| evse_id | VARCHAR | EVSE-ID wie gemeldet | stat |
+| ladepunkt_kategorie | VARCHAR | Leistungsklasse dieser Angebotszeile | abgeleitet |
+| aggregator | BOOLEAN | Angebot ist ein Sammelanbieter | config.toml |
+| aktiv | BOOLEAN | in der letzten Lieferung dieses Angebots enthalten | stat |
+| hat_dyn | BOOLEAN | Angebot hat ein dyn-Abo mit Abostart | Abo |
+| ist_stammquelle | BOOLEAN | liefert die Stammdaten des realen Ladepunkts (genau eine je `master_id`) | abgeleitet |
+| ist_statusquelle | BOOLEAN | liefert die Statusdaten (höchstens eine je `master_id`; Betreiber vor Sammelanbieter) | abgeleitet |
+| betreiber_id, betreiber_name | VARCHAR | Betreiber des realen Ladepunkts | stat |
+
+### 6.5 `dim_betreiber` (stat) – eine Zeile je Betreibername
+Schlüssel: `betreiber_name`
+
+| Spalte | Typ | Bedeutung | Herkunft |
+|---|---|---|---|
+| betreiber_name | VARCHAR | bereinigter Betreibername | stat |
+| betreiber_name_quelle | VARCHAR | wie der Name entstand (kommagetrennt, wenn mehrere Wege) | abgeleitet |
+| ladepunkte_aktiv, ladepunkte | BIGINT | reale Ladepunkte des Betreibers, aktiv bzw. insgesamt | abgeleitet |
+| betreiber_ids | VARCHAR | vorkommende Betreiberkennungen, kommagetrennt | stat |
+| quellen | VARCHAR | Stammquellen (Angebote), kommagetrennt | stat |
+| namen_varianten | BIGINT | Anzahl gemeldeter Schreibweisen (aktive Ladepunkte der Stammquelle) | stat |
+| namen_beispiele | VARCHAR | die fünf häufigsten Schreibweisen, getrennt durch ` \| ` | stat |
+
+### 6.6 `fct_status_intervall` (dyn) – eine Zeile je Statusabschnitt einer Angebotszeile und Tag
+Schlüssel: (`datum`, `quelle`, `point_id`, `von`). Partition `datum=JJJJ-MM-TT/`. Abschnitte sind an Mitternacht
+(Europe/Berlin) und am Abostart geschnitten; ein über Mitternacht reichender Status hat je Tag eine Zeile.
+
+| Spalte | Typ | Bedeutung | Herkunft |
+|---|---|---|---|
+| quelle, point_id, betreiber_id, betreiber_name, ladepunkt_kategorie, zugang_hinweis | siehe oben | gemeinsame Spalten (Abschnitt „Gemeinsame Spalten der Gold-Tabellen“) | |
+| datum | DATE | Kalendertag (Europe/Berlin) | abgeleitet |
+| status | VARCHAR | Statuswert wie gemeldet (`available`, `charging`, `occupied`, `outOfOrder` …) | dyn |
+| kategorie | VARCHAR | `frei`, `belegt`, `ausser_betrieb`, `unbekannt` (4.1) | dyn |
+| operation_status | VARCHAR | Betriebszustand, wenn gemeldet (`inOperation`, `technicalDefect` …) | dyn |
+| seit | TIMESTAMPTZ | Zeitpunkt der Meldung (`last_updated`), die diesen Status gesetzt hat; über Mitternacht gleich | dyn |
+| von, bis | TIMESTAMPTZ | Abschnitt innerhalb des Tages; `von` = später von `seit`, Tagesbeginn und Abostart | abgeleitet |
+| dauer_s | DOUBLE | Länge des Abschnitts in Sekunden | abgeleitet |
+| luecke_s | DOUBLE | davon Sekunden in Abruflücken (6.2) | abgeleitet |
+| offen | BOOLEAN | reicht bis zum Stand und kann sich noch verlängern | abgeleitet |
+| letztes | BOOLEAN | letzter Abschnitt der Angebotszeile an diesem Tag (Übertrag in den Folgetag) | abgeleitet |
+
+### 6.7 `fct_ladevorgang` (dyn) – eine Zeile je Ladevorgang
+Schlüssel: (`quelle`, `point_id`, `beginn`). Partition `datum=…/` = Tag des Beginns (frühestens Abostart). Regeln
+in 4.4 und 4.5; Preise zum Beginn nach 4.7.
+
+| Spalte | Typ | Bedeutung | Herkunft |
+|---|---|---|---|
+| master_id, ist_statusquelle, quelle, point_id, betreiber_id, betreiber_name, ladepunkt_kategorie, current_type, zugang_hinweis | siehe oben | gemeinsame Spalten (Abschnitt „Gemeinsame Spalten der Gold-Tabellen“) | |
+| datum | DATE | Tag des Beginns, frühestens der Tag des Abostarts | abgeleitet |
+| beginn | TIMESTAMPTZ | erste Meldung `charging`/`occupied` der Folge (kann vor dem Abostart liegen) | dyn |
+| ende | TIMESTAMPTZ | erste Meldung danach mit anderem Status; leer, solange er läuft | dyn |
+| dauer_min | DOUBLE | Dauer in Minuten (nur abgeschlossene) | abgeleitet |
+| laeuft | BOOLEAN | noch nicht beendet | abgeleitet |
+| beginn_vor_abostart | BOOLEAN | lief schon beim ersten Abruf; Dauer trotzdem ab dem echten Beginn | abgeleitet |
+| charging_s, occupied_s | DOUBLE | Sekunden mit Status `charging` bzw. `occupied` | dyn |
+| n_ueberbrueckt | BIGINT | Anzahl überbrückter Unterbrechungen unter 2 Minuten | abgeleitet |
+| status_werte | VARCHAR | vorkommende Statuswerte, sortiert und kommagetrennt | dyn |
+| luecke_s | DOUBLE | Sekunden in Abruflücken | abgeleitet |
+| grund | VARCHAR | warum nicht gezählt: `zu_kurz` (< 2 min), `zu_lang` (> 24 h), `luecke`, `laeuft`; leer = plausibel | abgeleitet |
+| plausibel | BOOLEAN | zählt als Ladevorgang (`grund` leer) | abgeleitet |
+| preis_quelle | VARCHAR | Herkunft der Preise: `dyn` oder `stat`; leer ohne bekannten Preis | dyn / stat |
+| kwh_preis | DOUBLE | Preis je kWh zum Beginn, wie gemeldet | dyn / stat |
+| minuten_preis | DOUBLE | Preis je Minute ab Minute 0 | dyn / stat |
+| blockier_preis, blockier_ab_min | DOUBLE, INTEGER | Minutenpreis über 0, der erst ab Minute X gilt (Blockiergebühr), und X | dyn / stat |
+| grundpreis | DOUBLE | Grundpreis bzw. Pauschale je Ladevorgang | dyn / stat |
+| tageszeitabhaengig | BOOLEAN | Preis hängt von der Uhrzeit ab; die Werte gelten zur Uhrzeit des Beginns | dyn / stat |
+
+### 6.8 `fct_preis` (stat + dyn) – eine Zeile je Preisabschnitt eines realen Ladepunkts
+Schlüssel: (`master_id`, `nr`). Regeln in 4.7.
+
+| Spalte | Typ | Bedeutung | Herkunft |
+|---|---|---|---|
+| master_id, betreiber_id, betreiber_name, ladepunkt_kategorie, current_type, zugang_hinweis | siehe oben | gemeinsame Spalten (Abschnitt „Gemeinsame Spalten der Gold-Tabellen“) | |
+| nr | BIGINT | laufende Nummer des Abschnitts je Ladepunkt (1 = erster bekannter Preis) | abgeleitet |
+| gueltig_von | TIMESTAMPTZ | ab hier gilt der Preis; der erste Abschnitt gilt auch für die Zeit davor | dyn / stat |
+| gueltig_bis | TIMESTAMPTZ | Beginn des nächsten Abschnitts; leer = gilt noch | abgeleitet |
+| ist_aenderung | BOOLEAN | echte Preisänderung (`nr` > 1, gleiche Herkunft wie davor); der einmalige Wechsel von stat zu dyn zählt nicht | abgeleitet |
+| quelle, point_id | VARCHAR | Preisquelle: die Stammquelle, wenn sie Preise liefert, sonst die Statusquelle | dyn / stat |
+| preis_quelle | VARCHAR | `dyn` oder `stat` | dyn / stat |
+| kwh_preis, minuten_preis, blockier_preis, blockier_ab_min, grundpreis | DOUBLE, INTEGER | wie in 6.7, Werte um 12 Uhr Ortszeit | dyn / stat |
+| tageszeitabhaengig | BOOLEAN | es gibt Preiszeilen mit Tageszeitfenster | dyn / stat |
+
+### 6.9 `agg_tag_ladepunkt` (dyn) – eine Zeile je Angebotszeile und Tag
+Schlüssel: (`datum`, `quelle`, `point_id`). Partition `datum=…/`. Nur Angebotszeilen mit Statusdaten an diesem Tag.
+
+| Spalte | Typ | Bedeutung | Herkunft |
+|---|---|---|---|
+| master_id, ist_statusquelle, quelle, point_id, betreiber_id, betreiber_name, ladepunkt_kategorie, current_type, zugang_hinweis | siehe oben | gemeinsame Spalten (Abschnitt „Gemeinsame Spalten der Gold-Tabellen“) | |
+| datum | DATE | Kalendertag (Europe/Berlin) | abgeleitet |
+| n_ladevorgaenge | BIGINT | plausible Ladevorgänge mit Beginn an diesem Tag | dyn |
+| n_unplausibel | BIGINT | nicht gezählte Ladevorgänge (auch laufende) | dyn |
+| dauer_mittel_min, dauer_median_min | DOUBLE | Mittelwert und Median der Dauer plausibler Ladevorgänge | dyn |
+| ladezeit_h | DOUBLE | Summe der Dauer plausibler Ladevorgänge in Stunden | dyn |
+| auslastung_pct | DOUBLE | `belegt_s` / (`frei_s` + `belegt_s`) in % | dyn |
+| ladend_pct | DOUBLE | `ladend_s` / (`frei_s` + `belegt_s`) in % | dyn |
+| ausfall_h, unbekannt_h | DOUBLE | Stunden mit Kategorie `ausser_betrieb` bzw. `unbekannt` | dyn |
+| abdeckung_pct | DOUBLE | (`erfasst_s` − `luecke_s`) / `tag_s` in %: Anteil des Tages mit verlässlichem Status | dyn |
+| frei_s, belegt_s, ausser_betrieb_s, unbekannt_s | DOUBLE | Sekunden je Statuskategorie | dyn |
+| ladend_s | DOUBLE | Sekunden mit Status `charging` oder `occupied` (Teil von `belegt_s`) | dyn |
+| erfasst_s | DOUBLE | Sekunden mit bekanntem Status (Summe aller Abschnitte) | dyn |
+| luecke_s | DOUBLE | davon Sekunden in Abruflücken | abgeleitet |
+| tag_s | DOUBLE | Länge des Tages in Sekunden (laufender Tag: bis zum Stand; Zeitumstellung: 23 bzw. 25 h) | abgeleitet |
+| n_statuswechsel | BIGINT | Abschnitte, die an diesem Tag mit einer Meldung beginnen | dyn |
+| tag_abgeschlossen | BOOLEAN | der Tag liegt vollständig vor dem Stand | abgeleitet |
+
+### 6.10 `agg_monat_ladepunkt` (dyn) – eine Zeile je Angebotszeile und Monat
+Schlüssel: (`monat`, `quelle`, `point_id`). Partition `monat=JJJJ-MM/`. Summen aus 6.9; Dauer-Kennzahlen aus den
+plausiblen Ladevorgängen des Monats.
+
+| Spalte | Typ | Bedeutung | Herkunft |
+|---|---|---|---|
+| master_id, ist_statusquelle, quelle, point_id, betreiber_id, betreiber_name, ladepunkt_kategorie, current_type, zugang_hinweis | siehe oben | gemeinsame Spalten (Abschnitt „Gemeinsame Spalten der Gold-Tabellen“) | |
+| monat | VARCHAR | `JJJJ-MM` | abgeleitet |
+| n_tage | BIGINT | Tage mit Statusdaten im Monat | dyn |
+| n_ladevorgaenge, n_unplausibel, ladezeit_h | DOUBLE | Summen der Tageswerte | dyn |
+| dauer_mittel_min, dauer_median_min | DOUBLE | aus den plausiblen Ladevorgängen des Monats (nicht aus den Tageswerten gemittelt) | dyn |
+| auslastung_pct, ladend_pct, ausfall_h, unbekannt_h, abdeckung_pct | DOUBLE | wie in 6.9, aus den Monatssummen | dyn |
+| frei_s, belegt_s, ladend_s, ausser_betrieb_s, unbekannt_s, erfasst_s, luecke_s | DOUBLE | Summen der Tageswerte | dyn |
+| zeit_s | DOUBLE | Summe von `tag_s` (Länge des erfassten Monats) | abgeleitet |
+
+### 6.11 `agg_bestand_monat` (stat) – eine Zeile je Monat, Quelle, Betreiber, Bundesland, Kategorie und Zugangshinweis
+Schlüssel: alle Spalten bis `zugang_hinweis`. Gezählt werden reale Ladepunkte, die zum Stichtag in mindestens einer
+Quelle geliefert wurden; `quelle` ist die Stammquelle. Merkmale (Betreiber, Bundesland, Kategorie) nach heutigem Stand.
+
+| Spalte | Typ | Bedeutung | Herkunft |
+|---|---|---|---|
+| monat | VARCHAR | `JJJJ-MM` | abgeleitet |
+| stichtag | TIMESTAMPTZ | Monatsende; im laufenden Monat der Stand | abgeleitet |
+| quelle, betreiber_id, betreiber_name, ladepunkt_kategorie, zugang_hinweis | VARCHAR | Gruppierung (gemeinsame Spalten) | stat |
+| bundesland | VARCHAR | Bundesland, `unbekannt` ohne Zuordnung | abgeleitet |
+| ladepunkte | INTEGER | Bestand zum Stichtag | stat |
+| ac, dc | INTEGER | davon mit Wechsel- bzw. Gleichstrom | stat |
+| leistung_kw | DOUBLE | Summe der Ladeleistung | stat |
+| typ2, ccs, chademo, schuko | INTEGER | Ladepunkte mit diesem Stecker (ein Ladepunkt kann mehrere haben) | stat |
+| zugaenge, abgaenge | INTEGER | neu bzw. nicht mehr geliefert gegenüber dem Vormonat; im ersten Monat einer Quelle keine Zugänge (Ausgangsbestand) | stat |
+
+### 6.12 `agg_preis_monat` (stat + dyn) – eine Zeile je Monat, Quelle, Betreiber, Kategorie und Zugangshinweis
+Schlüssel: alle Spalten bis `zugang_hinweis`. Preis je realem Ladepunkt zum Stichtag aus `fct_preis` (6.8).
+
+| Spalte | Typ | Bedeutung | Herkunft |
+|---|---|---|---|
+| monat, stichtag | VARCHAR, TIMESTAMPTZ | wie in 6.11 | abgeleitet |
+| quelle, betreiber_id, betreiber_name, ladepunkt_kategorie, zugang_hinweis | VARCHAR | Gruppierung (gemeinsame Spalten) | stat |
+| ladepunkte | BIGINT | Bestand zum Stichtag | stat |
+| mit_preis | BIGINT | davon mit bekanntem Preis | dyn / stat |
+| kwh_median, kwh_min, kwh_max | DOUBLE | kWh-Preis über die Ladepunkte mit Preis | dyn / stat |
+| minutenpreis_anteil_pct, minutenpreis_median | DOUBLE | Anteil (%) mit Minutenpreis ab Minute 0 und dessen Median | dyn / stat |
+| blockier_anteil_pct, blockier_median, blockier_ab_min_median | DOUBLE | Anteil (%) mit Blockiergebühr, ihr Median und der Median der Minute, ab der sie gilt | dyn / stat |
+| grundpreis_median | DOUBLE | Median des Grundpreises (nur Ladepunkte mit Grundpreis über 0) | dyn / stat |
+| tageszeit_anteil_pct | DOUBLE | Anteil (%) mit tageszeitabhängigem Preis | dyn / stat |
+| preisaenderungen | INTEGER | echte Preisänderungen (`fct_preis.ist_aenderung`) mit Beginn im Monat | abgeleitet |
+| kwh_median_aenderung | DOUBLE | Änderung des kWh-Medians gegenüber dem Vormonat derselben Gruppe | abgeleitet |

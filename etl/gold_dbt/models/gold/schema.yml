@@ -78,7 +78,17 @@ models:
               arguments:
                 values: ['privat / Mitarbeiter', 'eingeschränkt (Kunden, Firma, Fuhrpark)']
       - name: status_quelle
-        description: Quelle, deren dyn-Daten für diesen Ladepunkt zählen.
+        description: Quelle mit dyn-Abo, deren Statusdaten für diesen Ladepunkt zählen (sagt nicht, ob Meldungen kommen).
+      - name: status_aktuell
+        description: Aktueller Statuswert der Statusquelle (offener Abschnitt in fct_status_intervall); leer = keine Statusdaten.
+      - name: status_kategorie
+        description: Kategorie des aktuellen Status (frei, belegt, ausser_betrieb, unbekannt); leer = keine Statusdaten.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['frei', 'belegt', 'ausser_betrieb', 'unbekannt']
+      - name: status_seit
+        description: Seit wann der aktuelle Status gilt (Zeitpunkt der Meldung).
       - name: n_quellen
         description: Anzahl der Angebote, die diesen Ladepunkt melden.
 

@@ -303,6 +303,13 @@ def run_all():
             assert "usage_type" not in m[0]
             print("ok   Zugangshinweis, usage_type entfernt")
 
+            # aktueller Status in dim_ladepunkt: D lädt seit 29.11. 19 Uhr (Meldung nach dem Stand zählt nicht),
+            # G zuletzt frei; die Dublette A2 hat keinen eigenen Eintrag
+            st = {r["point_id"]: (r["status_aktuell"], r["status_kategorie"], r["status_seit"]) for r in m}
+            assert st["D"] == ("charging", "belegt", U(29, 19).replace(tzinfo=None)), st["D"]
+            assert st["G"][:2] == ("available", "frei") and st["C"][:2] == ("available", "frei"), st
+            print("ok   aktueller Status in dim_ladepunkt")
+
         # Laufender Betrieb (nur letzte Tage) liefert dasselbe wie der Neuaufbau
         key = {"fct_ladevorgang": "quelle, point_id, beginn", "fct_status_intervall": "quelle, point_id, von",
                "agg_tag_ladepunkt": "quelle, point_id, datum"}

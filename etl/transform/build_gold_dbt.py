@@ -7,7 +7,8 @@ Ablauf
   2. dbt build für alle Modelle außer den tagesweisen (Stammdaten, Preise, Monatstabellen) samt Tests
   3. Tage bestimmen: die letzten --tage Tage, bei fehlenden Tagen ab dem ersten fehlenden, beim ersten Lauf
      oder --rebuild ab dem ersten Abostart
-  4. dbt build der tagesweisen Modelle (tag:tagesweise) in Blöcken zu 7 Tagen
+  4. dbt build der tagesweisen Modelle (tag:tagesweise) in Blöcken zu 7 Tagen, danach die Modelle, die deren
+     Stand brauchen (tag:nach_tagesweise, z. B. dim_ladepunkt mit dem aktuellen Status)
   5. Nur wenn alles gebaut und getestet ist: Gold-Tabellen (Modelle mit meta.export) als Parquet schreiben –
      je Datei erst *.tmp, dann umbenannt, damit Leser und Abgleich nie eine halbe Datei sehen. Partitionierte
      Tabellen nur ab dem ersten Tag, der seit dem letzten erfolgreichen Export neu gerechnet wurde – oder
@@ -159,6 +160,11 @@ def exportieren(gold: Path, arbeit: Path, offen_ab: date | None, bis: date | Non
         order = f" ORDER BY {meta['order_by']}" if meta.get("order_by") else ""
         if not meta.get("partition"):
             ziel = gold / meta["export"]
+            try:
+                c.execute(f"SELECT 1 FROM {rel} LIMIT 0")
+            except duckdb.CatalogException:  # nicht gebaut (z. B. noch kein Abo mit Daten)
+                log(f"  {meta['export']}: nicht gebaut")
+                continue
             n = schreiben(c, f"SELECT * FROM {rel}{order}", ziel)
             log(f"  {meta['export']}: {n} Zeilen")
             continue
@@ -244,7 +250,7 @@ def main() -> int:
     stand_txt = datetime.fromtimestamp(stand, timezone.utc).isoformat()
     vars_ = {"stand": stand_txt}
 
-    if not dbt(["build", "--exclude", "tag:tagesweise"], arbeit, vars_):
+    if not dbt(["build", "--exclude", "tag:tagesweise", "tag:nach_tagesweise"], arbeit, vars_):
         print("dbt build fehlgeschlagen (Modell oder Test) – Gold bleibt unverändert.")
         return 1
 
@@ -266,6 +272,10 @@ def main() -> int:
             if not dbt(args, arbeit, {**vars_, **b}):
                 print("dbt build fehlgeschlagen (Modell oder Test) – Gold bleibt unverändert.")
                 return 1
+        # Modelle, die den Stand der tagesweisen Tabellen brauchen (dim_ladepunkt: aktueller Status)
+        if not dbt(["build", "--select", "tag:nach_tagesweise"], arbeit, vars_):
+            print("dbt build fehlgeschlagen (Modell oder Test) – Gold bleibt unverändert.")
+            return 1
     else:
         print("noch kein Abo mit Daten – keine tagesweisen Tabellen")
 
