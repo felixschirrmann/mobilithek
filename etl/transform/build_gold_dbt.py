@@ -1,12 +1,19 @@
 """Gold mit dbt: 2_silver -> 3_gold (Projekt etl/gold_dbt, Umbau von build_gold.py).
 
-    python etl/transform/build_gold_dbt.py --gold DIR [--arbeit DATEI] [--silver DIR] [--abrufe DIR]
+    python etl/transform/build_gold_dbt.py --gold DIR [--arbeit DATEI] [--silver DIR] [--abrufe DIR] [--rebuild]
 
-Ablauf: dbt baut alle Modelle in einer eigenen DuckDB-Datei (--arbeit) und testet sie. Nur wenn alles
-bestanden ist, werden die Gold-Tabellen (Modelle mit meta.export) als Parquet geschrieben – je Datei erst
-als *.tmp, dann umbenannt, damit Leser und Abgleich nie eine halbe Datei sehen.
+Ablauf
+  1. Dateiindex der Silver-Statusdateien (Abrufzeit min/max je Datei; nur neue Dateien werden gelesen) -> Stand
+  2. dbt build für alle Modelle außer den tagesweisen (Stammdaten, Preise, Monatstabellen) samt Tests
+  3. Tage bestimmen: die letzten --tage Tage, bei fehlenden Tagen ab dem ersten fehlenden, beim ersten Lauf
+     oder --rebuild ab dem ersten Abostart
+  4. dbt build der tagesweisen Modelle (tag:tagesweise) in Blöcken zu 7 Tagen
+  5. Nur wenn alles gebaut und getestet ist: Gold-Tabellen (Modelle mit meta.export) als Parquet schreiben –
+     je Datei erst *.tmp, dann umbenannt, damit Leser und Abgleich nie eine halbe Datei sehen. Partitionierte
+     Tabellen nur ab dem ersten Tag, der seit dem letzten erfolgreichen Export neu gerechnet wurde.
 
-Etappe 1: dim_abo, fct_abruf_luecke, dim_ladepunkt, map_ladepunkt_zuordnung, dim_betreiber.
+Zwischenstände (auch die tagesweisen Tabellen über alle Tage) liegen in der DuckDB-Datei --arbeit;
+daneben dbt_target/, status_dateien.parquet (Dateiindex) und export_offen.json.
 """
 from __future__ import annotations
 
@@ -15,42 +22,145 @@ import json
 import os
 import sys
 import time
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import duckdb
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 BASE = Path(__file__).resolve().parents[2]
 PROJEKT = BASE / "etl" / "gold_dbt"
+TAGE = 3     # so viele Tage werden je Lauf neu gerechnet (Betreiber melden teils Stunden zu spät)
+BLOCK = 7    # Tage je dbt-Aufruf der tagesweisen Modelle (Neuaufbau)
+NACHLAUF = 2  # ein Ladevorgang liest Intervalle bis 2 Tage nach seinem Beginn
 
 
-def dbt(args: list[str], arbeit: Path) -> bool:
+def dbt(args: list[str], arbeit: Path, vars_: dict) -> bool:
     from dbt.cli.main import dbtRunner
     ziel = arbeit.parent / "dbt_target"
-    res = dbtRunner().invoke(args + ["--project-dir", str(PROJEKT), "--profiles-dir", str(PROJEKT),
-                                     "--target-path", str(ziel), "--log-path", str(ziel / "logs")])
+    res = dbtRunner().invoke(args + ["--vars", json.dumps(vars_), "--project-dir", str(PROJEKT),
+                                     "--profiles-dir", str(PROJEKT), "--target-path", str(ziel),
+                                     "--log-path", str(ziel / "logs")])
     return res.success
 
 
-def exportieren(gold: Path, arbeit: Path, log=print) -> None:
-    manifest = json.loads((arbeit.parent / "dbt_target" / "manifest.json").read_text(encoding="utf-8"))
+def verbinden(arbeit: Path) -> duckdb.DuckDBPyConnection:
     c = duckdb.connect(str(arbeit))  # gleiche Einstellungen wie die noch offene dbt-Verbindung
     c.execute("SET TimeZone = 'UTC'")
+    return c
+
+
+# ------------------------------------------------------------------ 1. Dateiindex
+def dateiindex(silver: Path, index: Path) -> float | None:
+    """Index (pfad, datum, fmin, fmax) aller status_events-Dateien schreiben; Fußzeilen nur für neue oder geänderte
+    Dateien lesen. Ergebnis: Stand = größte Abrufzeit (epoch s) oder None ohne Dateien."""
+    alt = {}
+    if index.exists():
+        t = pq.read_table(index).to_pylist()
+        alt = {r["pfad"]: r for r in t}
+    zeilen, neu = [], 0
+    for f in (silver / "status_events").glob("datum=*/*.parquet"):
+        st = f.stat()
+        key = f.relative_to(silver).as_posix()
+        r = alt.get(key)
+        if r is None or (r["groesse"], r["mtime_ns"]) != (st.st_size, st.st_mtime_ns):
+            md = pq.ParquetFile(f).metadata
+            col = md.schema.names.index("fetched_utc")
+            mins, maxs = [], []
+            for i in range(md.num_row_groups):
+                s = md.row_group(i).column(col).statistics
+                if s is not None and s.has_min_max:
+                    mins.append(s.min_raw / 1e6)  # Rohwert = Mikrosekunden UTC (ohne Zeitzonen-Paket)
+                    maxs.append(s.max_raw / 1e6)
+            r = {"pfad": key, "datum": f.parent.name[6:], "groesse": st.st_size, "mtime_ns": st.st_mtime_ns,
+                 "fmin": min(mins, default=0.0), "fmax": max(maxs, default=0.0)}
+            neu += 1
+        zeilen.append(r)
+    if neu or len(zeilen) != len(alt):
+        schema = pa.schema([("pfad", pa.string()), ("datum", pa.string()), ("groesse", pa.int64()),
+                            ("mtime_ns", pa.int64()), ("fmin", pa.float64()), ("fmax", pa.float64())])
+        tmp = index.with_name(index.name + ".tmp")
+        pq.write_table(pa.Table.from_pylist(zeilen, schema), tmp)
+        os.replace(tmp, index)
+    return max((r["fmax"] for r in zeilen), default=None)
+
+
+# ------------------------------------------------------------------ 3. Tage
+def tage_bestimmen(c, rebuild: bool, tage: int) -> list[date]:
+    heute, erster = c.execute("""
+        SELECT CAST(timezone('Europe/Berlin', (SELECT stand FROM main.stg_stand)) AS DATE),
+               CAST(timezone('Europe/Berlin', min(abostart)) AS DATE) FROM main.int_abo""").fetchone()
+    if erster is None:
+        return []
+    vorhanden = None
+    if not rebuild and c.execute("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'main' "
+                                 "AND table_name = 'fct_status_intervall'").fetchone()[0]:
+        vorhanden = c.execute("SELECT max(datum) FROM main.fct_status_intervall").fetchone()[0]
+    start = heute - timedelta(days=tage - 1)
+    if vorhanden:
+        start = max(min(start, vorhanden + timedelta(days=1)), erster)
+    else:
+        start = erster
+    return [start + timedelta(days=i) for i in range((heute - start).days + 1)]
+
+
+def bloecke(tage: list[date]) -> list[dict]:
+    """Blöcke zu BLOCK Tagen. Ladevorgänge/Tageswerte (av) laufen NACHLAUF Tage hinter den Intervallen (iv),
+    damit jeder Ladevorgang die Intervalle seiner Folgetage schon vorfindet; der letzte Block holt auf."""
+    out = []
+    teile = [tage[i:i + BLOCK] for i in range(0, len(tage), BLOCK)]
+    for k, b in enumerate(teile):
+        av_von = b[0] - timedelta(days=NACHLAUF) if k else b[0]
+        av_bis = b[-1] - timedelta(days=NACHLAUF) if k < len(teile) - 1 else b[-1]
+        out.append({"iv_von": b[0].isoformat(), "iv_bis": b[-1].isoformat(),
+                    "av_von": av_von.isoformat(), "av_bis": av_bis.isoformat()})
+    return out
+
+
+# ------------------------------------------------------------------ 5. Export
+def exportieren(gold: Path, arbeit: Path, offen_ab: date | None, bis: date | None, log=print) -> None:
+    manifest = json.loads((arbeit.parent / "dbt_target" / "manifest.json").read_text(encoding="utf-8"))
+    c = verbinden(arbeit)
     for node in manifest["nodes"].values():
         meta = node.get("config", {}).get("meta", {})
         if node["resource_type"] != "model" or "export" not in meta:
             continue
-        ziel = gold / meta["export"]
-        ziel.parent.mkdir(parents=True, exist_ok=True)
-        tmp = ziel.with_name(ziel.name + ".tmp")
+        rel = f'"{node["schema"]}"."{node["alias"]}"'
         order = f" ORDER BY {meta['order_by']}" if meta.get("order_by") else ""
-        c.execute(f'COPY (SELECT * FROM "{node["schema"]}"."{node["alias"]}"{order}) '
-                  f"TO '{tmp.as_posix()}' (FORMAT parquet, COMPRESSION zstd)")
-        os.replace(tmp, ziel)
-        log(f"  {meta['export']}: {pq.ParquetFile(ziel).metadata.num_rows} Zeilen")
+        if not meta.get("partition"):
+            ziel = gold / meta["export"]
+            n = schreiben(c, f"SELECT * FROM {rel}{order}", ziel)
+            log(f"  {meta['export']}: {n} Zeilen")
+            continue
+        if offen_ab is None or bis is None:
+            continue
+        sp = meta["partition"]
+        if sp == "datum":
+            werte = [(offen_ab + timedelta(days=i)).isoformat() for i in range((bis - offen_ab).days + 1)]
+        else:  # monat
+            werte = sorted({(offen_ab + timedelta(days=i)).strftime("%Y-%m") for i in range((bis - offen_ab).days + 1)})
+            vorh = {r[0] for r in c.execute(f"SELECT DISTINCT monat FROM {rel}").fetchall()}
+            werte = [w for w in werte if w in vorh]
+        n = 0
+        for w in werte:
+            lit = f"DATE '{w}'" if sp == "datum" else f"'{w}'"
+            n += schreiben(c, f"SELECT * FROM {rel} WHERE {sp} = {lit}{order}",
+                           gold / meta["export"] / f"{sp}={w}" / "data.parquet")
+        log(f"  {meta['export']}: {len(werte)} Partitionen ({werte[0]}..{werte[-1]}), {n} Zeilen" if werte
+            else f"  {meta['export']}: keine Partition")
     c.close()
 
 
+def schreiben(c, query: str, ziel: Path) -> int:
+    ziel.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ziel.with_name(ziel.name + ".tmp")
+    c.execute(f"COPY ({query}) TO '{tmp.as_posix()}' (FORMAT parquet, COMPRESSION zstd)")
+    os.replace(tmp, ziel)
+    return pq.ParquetFile(ziel).metadata.num_rows
+
+
+# ------------------------------------------------------------------ Ablauf
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--gold", type=Path, required=True, help="Zielordner der Gold-Tabellen")
@@ -58,6 +168,9 @@ def main() -> int:
     ap.add_argument("--silver", type=Path, default=BASE / "db" / "2_silver")
     ap.add_argument("--abrufe", type=Path, default=BASE / "db" / "1_bronze" / "abrufe")
     ap.add_argument("--config", type=Path, default=BASE / "config" / "config.toml")
+    ap.add_argument("--ref", type=Path, default=BASE / "etl" / "ref", help="Referenzdaten (NUTS, Betreiber-Korrekturen)")
+    ap.add_argument("--rebuild", action="store_true", help="tagesweise Tabellen ab dem ersten Abostart neu")
+    ap.add_argument("--tage", type=int, default=TAGE, help="so viele Tage neu rechnen (Standard 3)")
     ap.add_argument("--nur-bauen", action="store_true", help="bauen und testen, aber keine Parquet-Dateien schreiben")
     a = ap.parse_args()
     gold = a.gold.resolve()
@@ -67,18 +180,51 @@ def main() -> int:
         print("Auf Windows (Laptop-Spiegel) nicht in db/ schreiben: --gold und --arbeit außerhalb wählen.")
         return 2
     arbeit.parent.mkdir(parents=True, exist_ok=True)
+    silver = a.silver.resolve()
+    index = arbeit.parent / "status_dateien.parquet"
     os.environ.update({
         "MOBILITHEK_DBT_DB": arbeit.as_posix(), "MOBILITHEK_GOLD": gold.as_posix(),
-        "MOBILITHEK_SILVER": a.silver.resolve().as_posix(), "MOBILITHEK_ABRUFE": a.abrufe.resolve().as_posix(),
-        "MOBILITHEK_CONFIG": a.config.resolve().as_posix(), "MOBILITHEK_REF": (BASE / "etl" / "ref").as_posix(),
+        "MOBILITHEK_SILVER": silver.as_posix(), "MOBILITHEK_ABRUFE": a.abrufe.resolve().as_posix(),
+        "MOBILITHEK_CONFIG": a.config.resolve().as_posix(), "MOBILITHEK_REF": a.ref.resolve().as_posix(),
+        "MOBILITHEK_DATEIEN": index.as_posix(),
     })
     t0 = time.monotonic()
-    if not dbt(["build"], arbeit):
+    stand = dateiindex(silver, index)
+    if stand is None:
+        print("keine status_events")
+        return 1
+    stand_txt = datetime.fromtimestamp(stand, timezone.utc).isoformat()
+    vars_ = {"stand": stand_txt}
+
+    if not dbt(["build", "--exclude", "tag:tagesweise"], arbeit, vars_):
         print("dbt build fehlgeschlagen (Modell oder Test) – Gold bleibt unverändert.")
         return 1
+
+    c = verbinden(arbeit)
+    tage = tage_bestimmen(c, a.rebuild, a.tage)
+    c.close()
+    offen_datei = arbeit.parent / "export_offen.json"
+    offen = json.loads(offen_datei.read_text(encoding="utf-8")) if offen_datei.exists() else {}
+    offen_ab = date.fromisoformat(offen["ab"]) if offen.get("ab") else None
+    if tage:
+        offen_ab = min(offen_ab or tage[0], tage[0])
+        offen_datei.write_text(json.dumps({"ab": offen_ab.isoformat()}), encoding="utf-8")
+        for k, b in enumerate(bloecke(tage)):
+            nur_iv = b["av_bis"] < b["av_von"]  # Block kürzer als der Nachlauf: nur Intervalle
+            print(f"tagesweise: Intervalle {b['iv_von']}..{b['iv_bis']}, Ladevorgänge/Tage "
+                  + ("folgen" if nur_iv else f"{b['av_von']}..{b['av_bis']}"))
+            auswahl = "fct_status_intervall" if nur_iv else "tag:tagesweise"
+            args = ["build", "--select", auswahl] + (["--full-refresh"] if a.rebuild and k == 0 else [])
+            if not dbt(args, arbeit, {**vars_, **b}):
+                print("dbt build fehlgeschlagen (Modell oder Test) – Gold bleibt unverändert.")
+                return 1
+    else:
+        print("noch kein Abo mit Daten – keine tagesweisen Tabellen")
+
     if not a.nur_bauen:
-        print(f"Gold schreiben nach {gold}:")
-        exportieren(gold, arbeit)
+        print(f"Gold schreiben nach {gold} (Stand {stand_txt}):")
+        exportieren(gold, arbeit, offen_ab, tage[-1] if tage else None)
+        offen_datei.unlink(missing_ok=True)
     print(f"fertig in {time.monotonic() - t0:.0f}s")
     return 0
 

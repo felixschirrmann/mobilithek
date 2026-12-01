@@ -1,4 +1,4 @@
-# Gold-Schicht als dbt-Projekt (Umbau von etl/transform/build_gold.py, Etappe 1: Stammdaten).
+# Gold-Schicht als dbt-Projekt (Umbau von etl/transform/build_gold.py; Etappe 1 Stammdaten, Etappe 2 fct_/agg_).
 # Start nur über etl/transform/build_gold_dbt.py: setzt die Pfade, baut, testet und schreibt danach die Parquet-Dateien.
 name: mobilithek_gold
 version: "1.0"
@@ -13,6 +13,16 @@ vars:
   tz: Europe/Berlin
   luecke_s: 3600            # Abruflücke ab dieser Länge (s) ist relevant
   ok_http: "(200, 204, 304)"
+  ladend: "('charging', 'occupied')"
+  bruecke_s: 120            # kürzere Unterbrechungen eines Ladevorgangs werden überbrückt
+  min_s: 120                # plausible Dauer eines Ladevorgangs: von ...
+  max_s: 86400              # ... bis (s)
+  # setzt build_gold_dbt.py je Lauf (macros/lauf.sql):
+  stand: ""                 # letzte Abrufzeit in Silver (UTC)
+  iv_von: ""                # Tage für fct_status_intervall
+  iv_bis: ""
+  av_von: ""                # Tage für fct_ladevorgang, agg_tag_ladepunkt, agg_monat_ladepunkt
+  av_bis: ""
 
 models:
   mobilithek_gold:

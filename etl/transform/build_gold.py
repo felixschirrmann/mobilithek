@@ -444,7 +444,7 @@ class Gold:
                               sum(luecke_s) luecke_s, count(*) FILTER (WHERE NOT ladend) n_ueberbrueckt,
                               sum(dauer_s) FILTER (WHERE status = 'charging') charging_s,
                               sum(dauer_s) FILTER (WHERE status = 'occupied') occupied_s,
-                              string_agg(DISTINCT status, ',') status_werte
+                              string_agg(DISTINCT status, ',' ORDER BY status) status_werte
                        FROM d WHERE l GROUP BY ALL)
             SELECT CAST(timezone('{TZ}', greatest(s.beginn, ab.abostart)) AS DATE) datum,
                    s.betreiber, s.point_id, s.beginn, CASE WHEN NOT s.offen THEN s.bis_max END ende,

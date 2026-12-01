@@ -1,8 +1,10 @@
 """Tests für etl/transform/build_gold.py (künstliche Silver-Daten, je Regel ein Ladepunkt).
 
-    .venv\\Scripts\\python etl\\tests\\test_gold.py
+    .venv\\Scripts\\python etl\\tests\\test_gold.py          # build_gold.py
+    .venv\\Scripts\\python etl\\tests\\test_gold.py --dbt    # dieselben Regeln mit build_gold_dbt.py
 """
 import shutil
+import subprocess
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -13,6 +15,10 @@ import pyarrow.parquet as pq
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "transform"))
 import build_gold as bg  # noqa: E402
+
+DBT = "--dbt" in sys.argv
+REF = Path(__file__).resolve().parents[1] / "ref"
+RUNNER = Path(__file__).resolve().parents[1] / "transform" / "build_gold_dbt.py"
 from schemas import DIM_LADEPUNKT, DIM_STANDORT, DIM_STATION, PREISE, STATUS_EVENTS, table  # noqa: E402
 
 
@@ -143,6 +149,19 @@ def bg_kat(status):
 
 def build(root: Path, gold: Path, rebuild=True, tage=3):
     silver, abrufe = root / "silver", root / "abrufe"
+    if DBT:
+        ref = root / "ref"  # eigene Korrekturregel, NUTS-Dateien aus etl/ref
+        if not ref.exists():
+            ref.mkdir()
+            for f in ("nuts3_de.csv", "nuts3_de_kanten.parquet"):
+                shutil.copy(REF / f, ref / f)
+            shutil.copy(root / "korrektur.csv", ref / "betreiber_korrektur.csv")
+        args = [sys.executable, "-X", "utf8", str(RUNNER), "--gold", str(gold), "--arbeit", str(root / "dbt" / "gold.duckdb"),
+                "--silver", str(silver), "--abrufe", str(abrufe), "--config", str(root / "config.toml"),
+                "--ref", str(ref), "--tage", str(tage)] + (["--rebuild"] if rebuild else [])
+        r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-2000:]
+        return
     bg.Gold(silver, abrufe, gold, root / "config.toml", log=lambda m: None, korrektur=root / "korrektur.csv").run(rebuild=rebuild, tage=tage)
 
 
@@ -253,9 +272,10 @@ def run_all():
         for t, before in snap.items():
             now = rows(gold, f"{t}/*/*.parquet", order=key[t])
             assert now == before, (t, [(x, y) for x, y in zip(before, now) if x != y][:2], len(before), len(now))
-        shutil.rmtree(gold / "fct_ladevorgang" / "datum=2026-11-30")  # fehlender Tag wird nachgerechnet
-        build(root, gold, rebuild=False, tage=1)
-        assert rows(gold, "fct_ladevorgang/*/*.parquet", order=key["fct_ladevorgang"]) == snap["fct_ladevorgang"]
+        if not DBT:  # dbt: fehlende Tage erkennt der Lauf an der Arbeits-DB, nicht an den Gold-Dateien
+            shutil.rmtree(gold / "fct_ladevorgang" / "datum=2026-11-30")  # fehlender Tag wird nachgerechnet
+            build(root, gold, rebuild=False, tage=1)
+            assert rows(gold, "fct_ladevorgang/*/*.parquet", order=key["fct_ladevorgang"]) == snap["fct_ladevorgang"]
         print("ok   inkrementell = Neuaufbau")
 
 

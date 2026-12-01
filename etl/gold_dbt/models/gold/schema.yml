@@ -1,5 +1,7 @@
 # Gold-Tabellen: Beschreibung, Tests, Export.
-# meta.export: Datei unter 3_gold, meta.order_by: Sortierung beim Schreiben (build_gold_dbt.py).
+# meta.export: Datei bzw. Ordner unter 3_gold, meta.order_by: Sortierung beim Schreiben (build_gold_dbt.py).
+# meta.partition: je Wert dieser Spalte ein Unterordner <spalte>=<wert>/data.parquet; geschrieben werden nur die
+# Partitionen ab dem ersten Tag, der seit dem letzten erfolgreichen Export neu gerechnet wurde.
 version: 2
 
 models:
@@ -98,3 +100,130 @@ models:
     columns:
       - name: betreiber_name
         data_tests: [unique, not_null]
+
+  - name: fct_status_intervall
+    description: >
+      Status je Angebotszeile von-bis, an Mitternacht (Europe/Berlin) geteilt; ab Abostart. Der letzte Abschnitt
+      eines Tages (letztes) ist der Übertrag in den Folgetag; im laufenden Tag reicht er bis zum Stand (offen).
+    meta: {export: fct_status_intervall, partition: datum, order_by: "quelle, point_id, von"}
+    columns:
+      - name: datum
+        data_tests: [not_null]
+      - name: quelle
+        data_tests: [not_null]
+      - name: point_id
+        data_tests: [not_null]
+      - name: ladepunkt_kategorie
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Normalladepunkt (bis 22 kW)', 'Schnellladepunkt (über 22 bis 149 kW)', 'HPC 150-299 kW',
+                         'HPC 300-349 kW', 'HPC ab 350 kW', 'unbekannt']
+      - name: kategorie
+        description: Statuskategorie aus Silver (frei, belegt, ausser_betrieb, unbekannt).
+      - name: seit
+        description: Zeitpunkt der Meldung (last_updated), die diesen Status gesetzt hat; bleibt über Mitternacht gleich.
+      - name: von
+        data_tests: [not_null]
+      - name: bis
+        data_tests: [not_null]
+      - name: dauer_s
+        description: Länge des Abschnitts in Sekunden.
+      - name: luecke_s
+        description: Davon Sekunden in Abruflücken der Quelle (fct_abruf_luecke).
+      - name: offen
+        description: Abschnitt reicht bis zum Stand und kann sich noch verlängern.
+      - name: letztes
+        description: Letzter Abschnitt der Angebotszeile an diesem Tag (Übertrag in den Folgetag).
+
+  - name: fct_ladevorgang
+    description: >
+      Ladevorgang = zusammenhängende Folge charging/occupied einer Angebotszeile; Unterbrechungen unter 2 Minuten
+      werden überbrückt. datum = Tag des Beginns (frühestens Abostart). Preise zum Beginn.
+    meta: {export: fct_ladevorgang, partition: datum, order_by: "quelle, point_id, beginn"}
+    columns:
+      - name: datum
+        data_tests: [not_null]
+      - name: master_id
+        description: Realer Ladepunkt (dim_ladepunkt).
+      - name: ist_statusquelle
+        description: Diese Quelle liefert die zählenden Statusdaten des realen Ladepunkts (für Auswertungen je Ladepunkt filtern).
+      - name: ladepunkt_kategorie
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Normalladepunkt (bis 22 kW)', 'Schnellladepunkt (über 22 bis 149 kW)', 'HPC 150-299 kW',
+                         'HPC 300-349 kW', 'HPC ab 350 kW', 'unbekannt']
+      - name: beginn
+        data_tests: [not_null]
+      - name: ende
+        description: Leer, solange der Ladevorgang läuft.
+      - name: dauer_min
+        description: Dauer in Minuten (nur abgeschlossene).
+      - name: beginn_vor_abostart
+        description: Beginn liegt vor dem Abostart (Ladevorgang lief schon beim ersten Abruf).
+      - name: n_ueberbrueckt
+        description: Anzahl überbrückter kurzer Unterbrechungen.
+      - name: grund
+        description: Warum unplausibel (zu_kurz, zu_lang, luecke) bzw. laeuft; leer = plausibel.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['zu_kurz', 'zu_lang', 'luecke', 'laeuft']
+      - name: plausibel
+        data_tests: [not_null]
+      - name: preis_quelle
+        description: Herkunft der Preise (dyn oder stat); leer ohne bekannten Preis.
+
+  - name: agg_tag_ladepunkt
+    description: >
+      Je Tag und Angebotszeile: Ladevorgänge, Auslastung (belegt / (frei + belegt)), Ausfall- und unbekannte Zeit,
+      Abdeckung (erfasste Zeit ohne Abruflücken / Tag; laufender Tag bis zum Stand).
+    meta: {export: agg_tag_ladepunkt, partition: datum, order_by: "quelle, point_id"}
+    columns:
+      - name: datum
+        data_tests: [not_null]
+      - name: ladepunkt_kategorie
+        data_tests: [not_null]
+      - name: tag_abgeschlossen
+        description: Der Tag liegt vollständig vor dem Stand.
+
+  - name: agg_monat_ladepunkt
+    description: Je Monat und Angebotszeile; Summen aus agg_tag_ladepunkt, Dauer-Kennzahlen aus fct_ladevorgang.
+    meta: {export: agg_monat_ladepunkt, partition: monat, order_by: "quelle, point_id"}
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "monat || ':' || quelle || ':' || point_id"
+    columns:
+      - name: monat
+        data_tests: [not_null]
+      - name: n_tage
+        description: Tage mit Statusdaten im Monat.
+
+  - name: agg_bestand_monat
+    description: >
+      Bestand realer Ladepunkte zum Stichtag je Monat, Quelle (Stammquelle), Betreiber, Bundesland und Kategorie;
+      Zu- und Abgänge gegenüber dem Vormonat.
+    meta: {export: agg_bestand_monat.parquet,
+           order_by: "monat, quelle, betreiber_name, betreiber_id, bundesland, ladepunkt_kategorie"}
+    columns:
+      - name: monat
+        data_tests: [not_null]
+      - name: ladepunkte
+        data_tests: [not_null]
+
+  - name: agg_preis_monat
+    description: >
+      Preise zum Stichtag (12 Uhr) je Monat, Quelle, Betreiber und Kategorie: Median/Min/Max kWh-Preis, Anteile mit
+      Minuten-, Blockier- und tageszeitabhängigem Preis, Zahl der Preisänderungen im Monat.
+    meta: {export: agg_preis_monat.parquet, order_by: "monat, quelle, betreiber_name, betreiber_id, ladepunkt_kategorie"}
+    columns:
+      - name: monat
+        data_tests: [not_null]
+      - name: mit_preis
+        description: Ladepunkte mit bekanntem Preis.
+      - name: kwh_median_aenderung
+        description: Änderung des kWh-Medians gegenüber dem Vormonat derselben Gruppe.
