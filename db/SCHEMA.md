@@ -7,7 +7,7 @@ Grundlage: Bestandsaufnahme aller bisher gelieferten Rohdaten
 - dynamisch: 38 Betreiber, 7.354 Pakete, rund 528.000 Statusmeldungen (ca. 1 Stunde)
 - noch ohne Daten: evry (dyn/stat), k_u_l_rudnick_stat, parklade (HTTP 404), 17 beantragte Abos
 
-Legende: ✅ in echten Daten belegt (Zahl = Betreiber, die das Feld füllen) · ⚠️ Annahme · ❓ Entscheidung offen
+Legende: ✅ in echten Daten belegt (Zahl = Angebote, die das Feld füllen / Angebote mit Daten dieser Art; Abschnitt 3: Stand 3.12.2026, 44 Angebote mit Stammdaten, 39 mit dyn-Daten; täglich neu berechnet von `scripts/abdeckung_schema.py`) · ⚠️ Annahme · ❓ Entscheidung offen
 
 ---
 
@@ -126,18 +126,18 @@ Duplikatschlüssel: (`betreiber`, `point_id`, `last_updated`, `status`)
 
 | Spalte | Typ | Quelle (refillPointStatus …) | |
 |---|---|---|---|
-| publication_time | TIMESTAMPTZ | publicationTime | ✅ 38 |
-| operator_bna | VARCHAR | publicationCreator.nationalIdentifier | ✅ |
-| site_id, station_id | VARCHAR | …SiteStatus/StationStatus.reference.idG | ✅ 38 |
-| point_id | VARCHAR | reference.idG | ✅ 38 |
-| status | VARCHAR | status.value (Originalwert) | ✅ 38 |
+| publication_time | TIMESTAMPTZ | publicationTime | ✅ 39/39 |
+| operator_bna | VARCHAR | publicationCreator.nationalIdentifier | ✅ 39/39 |
+| site_id, station_id | VARCHAR | …SiteStatus/StationStatus.reference.idG | ✅ 39/39 |
+| point_id | VARCHAR | reference.idG | ✅ 39/39 |
+| status | VARCHAR | status.value (Originalwert) | ✅ 39/39 |
 | status_kategorie | VARCHAR | abgeleitet, siehe 4.1 | |
-| operation_status | VARCHAR | operationStatus.value | ✅ 19 |
-| opening_status | VARCHAR | openingStatus.value | ✅ 17 |
-| last_updated | TIMESTAMPTZ | lastUpdated (Zeitpunkt der Änderung) | ✅ 36 – fehlt er, gilt publication_time |
-| current_power_kw | DOUBLE | currentChargingPower / 1000 | ✅ 3 |
-| remaining_min | DOUBLE | remainingChargingTime | ✅ 2 |
-| status_text | VARCHAR | statusDescription | ✅ 2 |
+| operation_status | VARCHAR | operationStatus.value | ✅ 20/39 |
+| opening_status | VARCHAR | openingStatus.value | ✅ 18/39 |
+| last_updated | TIMESTAMPTZ | lastUpdated (Zeitpunkt der Änderung) | ✅ 36/38 im Rohfeed (29.11.) – fehlt er, gilt publication_time (in Silver daher immer gefüllt) |
+| current_power_kw | DOUBLE | currentChargingPower / 1000 | ✅ 4/39 |
+| remaining_min | DOUBLE | remainingChargingTime | ✅ 2/39 |
+| status_text | VARCHAR | statusDescription | ✅ 2/39 |
 
 ### 3.2 `preise` (dyn und stat) – eine Zeile je Preisbestandteil
 Duplikatschlüssel: (`betreiber`, `point_id`, `rate_id`, `rate_last_updated`, `price_type`, `from_minute`)
@@ -145,23 +145,23 @@ Duplikatschlüssel: (`betreiber`, `point_id`, `rate_id`, `rate_last_updated`, `p
 | Spalte | Typ | Quelle (energyRate / energyRateUpdate …) | |
 |---|---|---|---|
 | quelle | VARCHAR | `stat` oder `dyn` | |
-| point_id | VARCHAR | Ladepunkt (bei Säulen-Tarif: jeder Ladepunkt der Säule) | ✅ |
-| rate_id | VARCHAR | idG / energyRateReference.idG | ✅ 33 |
-| rate_last_updated | TIMESTAMPTZ | lastUpdated | ✅ 33 |
-| rate_name | VARCHAR | rateName | ✅ 6 |
-| rate_policy | VARCHAR | ratePolicy (z. B. adHoc) | ✅ 33 |
-| currency | VARCHAR | applicableCurrency | ✅ 33 |
-| price_type | VARCHAR | priceType: pricePerKWh · pricePerMinute · basePrice · flatRate · other | ✅ |
-| value | DECIMAL(10,4) | value | ✅ 33 |
-| tax_included | BOOLEAN | taxIncluded | ✅ 32 |
-| tax_rate | DECIMAL(5,2) | taxRate | ✅ 30 |
-| from_minute, to_minute | INTEGER | timeBasedApplicability (z. B. Minutenpreis ab Minute 240) | ✅ 24 / 5 |
-| price_cap | DECIMAL(10,4) | priceCap | ✅ 15 |
-| valid_from, valid_to | TIMESTAMPTZ | overallPeriod.overallStartTime/EndTime | ✅ 19 / 6 |
-| time_from, time_to | TIME | recurringTimePeriodOfDay | ✅ 16 |
-| days | VARCHAR | applicableDay, kommagetrennt | ✅ |
-| payment_means | VARCHAR | payment.paymentMeans, kommagetrennt | ✅ 23 |
-| price_note | VARCHAR | additionalInformation | ✅ 14 |
+| point_id | VARCHAR | Ladepunkt (bei Säulen-Tarif: jeder Ladepunkt der Säule) | ✅ stat 40/44 · dyn 13/39 |
+| rate_id | VARCHAR | idG / energyRateReference.idG | ✅ stat 40/44 · dyn 13/39 |
+| rate_last_updated | TIMESTAMPTZ | lastUpdated | ✅ stat 40/44 · dyn 13/39 |
+| rate_name | VARCHAR | rateName | ✅ stat 10/44 · dyn 0/39 |
+| rate_policy | VARCHAR | ratePolicy (z. B. adHoc) | ✅ stat 40/44 · dyn 0/39 |
+| currency | VARCHAR | applicableCurrency | ✅ stat 40/44 · dyn 0/39 |
+| price_type | VARCHAR | priceType: pricePerKWh · pricePerMinute · basePrice · flatRate · other | ✅ stat 40/44 · dyn 13/39 |
+| value | DECIMAL(10,4) | value | ✅ stat 40/44 · dyn 13/39 |
+| tax_included | BOOLEAN | taxIncluded | ✅ stat 38/44 · dyn 13/39 |
+| tax_rate | DECIMAL(5,2) | taxRate | ✅ stat 35/44 · dyn 11/39 |
+| from_minute, to_minute | INTEGER | timeBasedApplicability (z. B. Minutenpreis ab Minute 240) | ✅ stat 26 / 6 von 44 · dyn 7 / 2 von 39 |
+| price_cap | DECIMAL(10,4) | priceCap | ✅ stat 16/44 · dyn 3/39 |
+| valid_from, valid_to | TIMESTAMPTZ | overallPeriod.overallStartTime/EndTime | ✅ stat 23 / 7 von 44 · dyn 2 / 1 von 39 |
+| time_from, time_to | TIME | recurringTimePeriodOfDay | ✅ stat 19/44 · dyn 1/39 |
+| days | VARCHAR | applicableDay, kommagetrennt | ✅ stat 3/44 · dyn 1/39 |
+| payment_means | VARCHAR | payment.paymentMeans, kommagetrennt | ✅ stat 26/44 · dyn 0/39 |
+| price_note | VARCHAR | additionalInformation | ✅ stat 16/44 · dyn 2/39 |
 
 ### 3.3 `dim_standort` (stat) – eine Zeile je Standort und Änderung
 Schlüssel: (`betreiber`, `site_id`, `gueltig_von`)
@@ -169,53 +169,53 @@ Schlüssel: (`betreiber`, `site_id`, `gueltig_von`)
 | Spalte | Typ | Quelle (energyInfrastructureSite …) | |
 |---|---|---|---|
 | gueltig_von, gueltig_bis | TIMESTAMPTZ | publicationTime des Pakets, in dem die Fassung erstmals vorkam / in dem sie geändert wurde oder verschwand (NULL = aktuell) | |
-| site_id | VARCHAR | idG | ✅ 43 |
-| site_name | VARCHAR | name | ✅ 39 |
-| site_type | VARCHAR | typeOfSite | ✅ 26 |
-| brand | VARCHAR | brand | ✅ 15 |
-| operator_id | VARCHAR | operator.externalIdentifier (z. B. DE\*EWE) | ✅ 27 |
-| operator_name | VARCHAR | operator.name / legalName | ✅ 34 |
-| owner_name | VARCHAR | owner.name | ✅ 23 |
-| lat, lon | DOUBLE | coordinatesForDisplay oder pointByCoordinates | ✅ 35 |
-| street | VARCHAR | addressLine (Straße + Hausnummer) | ✅ |
-| postcode, city, country | VARCHAR | address | ✅ ~30 |
-| nuts | VARCHAR | nutsArea.nutsCode | ✅ 3 (+14 auf Säulenebene) |
-| opening_hours | VARCHAR | operatingHours: `24/7` oder Kurzform | ✅ |
-| accessibility | VARCHAR | accessibility | ✅ 7 |
-| last_updated | TIMESTAMPTZ | lastUpdated | ✅ 12 |
+| site_id | VARCHAR | idG | ✅ 44/44 |
+| site_name | VARCHAR | name | ✅ 40/44 |
+| site_type | VARCHAR | typeOfSite | ✅ 27/44 |
+| brand | VARCHAR | brand | ✅ 15/44 |
+| operator_id | VARCHAR | operator.externalIdentifier (z. B. DE\*EWE) | ✅ 27/44 |
+| operator_name | VARCHAR | operator.name / legalName | ✅ 34/44 |
+| owner_name | VARCHAR | owner.name | ✅ 23/44 |
+| lat, lon | DOUBLE | coordinatesForDisplay oder pointByCoordinates | ✅ 36/44 |
+| street | VARCHAR | addressLine (Straße + Hausnummer) | ✅ 33/44 |
+| postcode, city, country | VARCHAR | address | ✅ 33/44 |
+| nuts | VARCHAR | nutsArea.nutsCode | ✅ 6/44 (+17/44 auf Säulenebene) |
+| opening_hours | VARCHAR | operatingHours: `24/7` oder Kurzform | ✅ 29/44 |
+| accessibility | VARCHAR | accessibility | ✅ 7/44 |
+| last_updated | TIMESTAMPTZ | lastUpdated | ✅ 12/44 |
 
 ### 3.4 `dim_station` (stat) – eine Zeile je Ladesäule und Änderung
 Schlüssel: (`betreiber`, `station_id`, `gueltig_von`)
 
 | Spalte | Typ | Quelle (energyInfrastructureStation …) | |
 |---|---|---|---|
-| gueltig_von, gueltig_bis, site_id, station_id | | wie oben | ✅ 43 |
-| bnetza_id | VARCHAR | externalIdentifier (stationIdBNetzA) | ✅ 8 |
-| total_max_kw | DOUBLE | totalMaximumPower / 1000 | ✅ 43 |
-| number_of_points | INTEGER | numberOfRefillPoints | ✅ 43 |
-| auth_methods | VARCHAR | authenticationAndIdentificationMethods | ✅ 34 |
-| parking_spaces | INTEGER | dedicatedParkingSpaces.numberOfSpaces | ✅ 27 |
-| roofed, illuminated | BOOLEAN | amenities | ✅ 23 |
-| vehicle_categories | VARCHAR | applicableForVehicles (z. B. m1, n1) | ✅ 18+ |
-| lat, lon, street, postcode, city, nuts | | wie Standort, falls bei der Säule angegeben | ✅ 14 |
+| gueltig_von, gueltig_bis, site_id, station_id | | wie oben | ✅ 44/44 |
+| bnetza_id | VARCHAR | externalIdentifier (stationIdBNetzA) | ✅ 7/44 |
+| total_max_kw | DOUBLE | totalMaximumPower / 1000 | ✅ 43/44 |
+| number_of_points | INTEGER | numberOfRefillPoints | ✅ 44/44 |
+| auth_methods | VARCHAR | authenticationAndIdentificationMethods | ✅ 34/44 |
+| parking_spaces | INTEGER | dedicatedParkingSpaces.numberOfSpaces | ✅ 28/44 |
+| roofed, illuminated | BOOLEAN | amenities | ✅ 24/44 |
+| vehicle_categories | VARCHAR | applicableForVehicles (z. B. m1, n1) | ✅ 27/44 |
+| lat, lon, street, postcode, city, nuts | | wie Standort, falls bei der Säule angegeben | ✅ 17–21/44 |
 
 ### 3.5 `dim_ladepunkt` (stat) – eine Zeile je Ladepunkt und Änderung
 Schlüssel: (`betreiber`, `point_id`, `gueltig_von`)
 
 | Spalte | Typ | Quelle (refillPoint …) | |
 |---|---|---|---|
-| gueltig_von, gueltig_bis, site_id, station_id, point_id | | | ✅ 43 |
-| evse_id | VARCHAR | externalIdentifier (evseId) | ✅ 37 |
-| current_type | VARCHAR | ac / dc | ✅ 43 |
-| max_power_kw | DOUBLE | max(connector.maxPowerAtSocket) / 1000 | ✅ 43 |
-| connectors | VARCHAR | connectorType, kommagetrennt | ✅ 43 |
-| number_of_connectors | INTEGER | numberOfConnectors | ✅ 37 |
-| voltage, max_current | DOUBLE | connector.voltage / maximumCurrent | ✅ 30 |
-| charging_mode | VARCHAR | chargingMode | ✅ 21 |
-| usage_type | VARCHAR | usageType | ✅ 26 |
-| green_energy | BOOLEAN | electricEnergy.isGreenEnergy | ✅ 25 |
-| smart_charging | VARCHAR | smartRechargingServices | ✅ 10 |
-| last_updated | TIMESTAMPTZ | lastUpdated | ✅ 13 |
+| gueltig_von, gueltig_bis, site_id, station_id, point_id | | | ✅ 44/44 |
+| evse_id | VARCHAR | externalIdentifier (evseId) | ✅ 37/44 |
+| current_type | VARCHAR | ac / dc | ✅ 44/44 |
+| max_power_kw | DOUBLE | max(connector.maxPowerAtSocket) / 1000 | ✅ 43/44 |
+| connectors | VARCHAR | connectorType, kommagetrennt | ✅ 44/44 |
+| number_of_connectors | INTEGER | numberOfConnectors | ✅ 44/44 |
+| voltage, max_current | DOUBLE | connector.voltage / maximumCurrent | ✅ 31/44 |
+| charging_mode | VARCHAR | chargingMode | ✅ 21/44 |
+| usage_type | VARCHAR | usageType | ✅ 26/44 |
+| green_energy | BOOLEAN | electricEnergy.isGreenEnergy | ✅ 26/44 |
+| smart_charging | VARCHAR | smartRechargingServices | ✅ 11/44 |
+| last_updated | TIMESTAMPTZ | lastUpdated | ✅ 13/44 |
 
 ### 3.6 `abrufe` – Abrufprotokoll (aus polls.csv), unverändert ✅
 
@@ -240,20 +240,90 @@ Ansichten `*_aktuell` zeigen den neuesten Stand; Abfrage „Stand am Tag X“ ü
 Umfang: ca. 200.000 Zeilen einmalig, danach nur Änderungen. Rohdaten bleiben in 1_bronze vollständig erhalten.
 
 ### 4.3 Dubletten (`dim_ladepunkt` in 3_gold)
-✅ entschieden. Gleiche EVSE-ID in mehreren Angeboten → eine Zeile. Vorrang hat das Angebot des Betreibers selbst vor Sammelanbietern
-(Eco-Movement, eRound, chargecloud, vaylens, e-clearing.net, Road Public Network). Die Kennzeichnung „Sammelanbieter“ steht
-in `config.toml` (`aggregator = true`). Ladepunkte ohne EVSE-ID bleiben je Betreiber eigenständig.
+✅ entschieden. Viele Ladepunkte werden von mehreren Angeboten gemeldet: vom Betreiber selbst und zusätzlich von
+Sammelanbietern (Eco-Movement, eRound, chargecloud, vaylens, e-clearing.net, Road Public Network; Kennzeichnung
+`aggregator = true` in `config.toml`). 3_gold führt sie zu einem **realen Ladepunkt** (`master_id`) zusammen.
+
+**Schlüssel `master_id`** (`int_lp_basis`, `int_zuordnung`):
+- mit EVSE-ID: EVSE-ID ohne Sonderzeichen in Großbuchstaben, z. B. `DE*WLN*E123` → `DEWLNE123`
+- ohne EVSE-ID im EVSE-Feld: `quelle:point_id`, z. B. `tesla:DETSLE12345` – dieser Ladepunkt bleibt eigenständig,
+  auch wenn ein anderes Angebot ihn mit EVSE-ID meldet
+
+Das entspricht dem offiziellen Format (ISO 15118-2 Anhang H, DIN SPEC 91286):
+`Land (2) * Betreiber-ID (3) * E Ladepunkt-Nummer (1–30)`. Das `*` ist optional, Groß-/Kleinschreibung zählt nicht –
+genau diese beiden Varianten gleicht die Normalisierung aus (e_clearing_net, VW, Qwello und smatrics liefern ohne `*`).
+Weitere Angleichungen sind nicht formatkonform: `DE*WAG*EE1069` (Nummer `E1069`) ist formal eine andere ID als
+`DE*WAG*E1069` (Nummer `1069`).
+
+**Welches Angebot gilt** (je `master_id` genau eine Stammquelle, höchstens eine Statusquelle; Spalten
+`ist_stammquelle` / `ist_statusquelle` in `map_ladepunkt_zuordnung`):
+
+| Rolle | Reihenfolge | wofür |
+|---|---|---|
+| Stammquelle | aktiv vor entfernt → Betreiber vor Sammelanbieter → mit dyn-Abo vor ohne → alphabetisch | Stammdaten in `dim_ladepunkt` (Leistung, Ort, Betreiber), Preise |
+| Statusquelle | nur Angebote mit dyn-Abo: aktiv vor entfernt → Betreiber vor Sammelanbieter → alphabetisch | Status, Ladevorgänge, Auslastung; Auswertung ohne Dubletten mit `WHERE ist_statusquelle` |
+
+Die Tabellen `fct_` und `agg_` enthalten weiter alle Angebotszeilen (auch die doppelten Statusmeldungen der
+Sammelanbieter); erst `ist_statusquelle` filtert auf einen Datensatz je realem Ladepunkt.
+
+Stand 3.12.2026: 198.231 Angebotszeilen → 195.429 reale Ladepunkte; 2.802 aktive davon werden von mehreren Angeboten
+gemeldet. Doppelte `master_id` gibt es nicht (dbt-Test `unique`).
+
+**Grenzen – Dubletten, die die Regel nicht erkennt** (derselbe physische Ladepunkt mit verschiedenen `master_id`):
+- keine EVSE-ID im EVSE-Feld, obwohl die `point_id` eine ist: bei monta 171 Ladepunkte, die ein anderes Angebot
+  mit EVSE-ID meldet (chargecloud, EnBW, Tesla, EDRI, evry, enio: keine Überschneidung)
+- Sammelanbieter schreiben die EVSE-ID um, z. B. Eco-Movement `DE*WAG*EE1069` / virta `DE*WAG*E1069`,
+  Eco-Movement `DE*MER*E003623*01` / lichtblick `DE*BDO*E003623*01`, eRound `DE*2GO*E0155*1` / EWE `DE*EWE*E000155S01*01`
+- Schätzung über gleichen Ort (~10–100 m) mit gleicher Leistung und gleichen Steckern: rund **600–1.200 Ladepunkte
+  (0,3–0,6 %)**, fast immer mit Eco-Movement beteiligt. Für Gesamtzahlen vernachlässigbar, bei einzelnen Betreibern
+  (Westfalen AG, EWE Go) spürbar. Keine harte Obergrenze: echte Nachbarn am selben Ort zählen mit, Dubletten mit stark
+  abweichenden Koordinaten fehlen.
+- 318 EVSE-IDs bei Eco-Movement verletzen das Format (z. B. Punkt in `DE*SOK*E40612402.00131*1`); sie werden trotzdem
+  normalisiert verwendet.
 
 ### 4.4 Ladevorgang ✅ (geändert 30.11.2026)
-Ein Ladevorgang ist eine **zusammenhängende Folge** von Zeiträumen mit Status `charging` oder `occupied`
-(Beginn/Ende aus `last_updated`). Grund: `occupied` ist meist nur ein Zwischenstatus (2/3 kürzer als 2 min,
-typisch Stecker rein → occupied → charging → occupied → available); jeder Zeitraum einzeln würde doppelt zählen.
-- Unterbrechungen **unter 2 min** mit beliebigem anderem Status werden überbrückt (Zähler `n_ueberbrueckt`).
-- `blocked` / `reserved` zählen als belegt (Auslastung), aber nicht als Ladevorgang.
-- Plausibel: 2 min ≤ Dauer ≤ 24 h und keine Abruflücke > 60 min im Vorgang. Sonst `grund`:
-  `zu_kurz`, `zu_lang`, `luecke`, `laeuft` (noch offen; offen und älter als 24 h → `zu_lang`).
-- Läuft ein Vorgang schon vor dem Abostart, bleibt der echte Beginn aus `last_updated` erhalten
-  (Kennzeichen `beginn_vor_abostart`), damit die Dauer stimmt. Gezählt wird er am Tag des Abostarts.
+Die Feeds melden keine Ladevorgänge, sondern nur Statuswechsel je Ladepunkt. Typischer Ablauf:
+
+```
+10:00 available
+10:03 occupied     ← Stecker drin, Auto noch nicht autorisiert
+10:04 charging     ← lädt
+10:52 occupied     ← Ladung fertig, Auto steht noch
+10:58 available    ← weggefahren
+```
+
+Jeden Abschnitt mit `charging` oder `occupied` einzeln zu zählen, ergäbe hier drei Vorgänge statt einem; `occupied`
+ist meist nur ein Zwischenstatus (2/3 kürzer als 2 min). Deshalb:
+
+1. **Ein Ladevorgang ist eine zusammenhängende Folge** von Abschnitten mit `charging` oder `occupied` – im Beispiel
+   ein Vorgang von 10:03 bis 10:58 (55 min). Beginn und Ende kommen aus `last_updated` (Zeitpunkt der Änderung laut
+   Betreiber), nicht aus dem Abrufzeitpunkt. `charging_s` / `occupied_s` zeigen, wie viel davon geladen bzw. nur
+   gestanden wurde.
+2. **Unterbrechungen unter 2 min** mit beliebigem anderem Status (z. B. kurz `available` oder `unknown` beim
+   Neuverbinden der Säule) werden überbrückt; der Vorgang läuft weiter. Zähler: `n_ueberbrueckt`.
+3. **`blocked` / `reserved`** zählen als belegt (Auslastung), erzeugen aber keinen Ladevorgang.
+4. **Plausibilität:** Jeder Vorgang wird gespeichert, gezählt werden nur plausible (`plausibel`). Sonst steht in `grund`:
+
+   | `grund` | Bedeutung |
+   |---|---|
+   | `zu_kurz` | unter 2 min (Stecker rein und gleich wieder raus, Fehlmeldung) |
+   | `zu_lang` | über 24 h (Status hängt fest oder Dauerparker) |
+   | `luecke` | Abruflücke > 60 min im Vorgang; Beginn oder Ende nicht sicher bekannt (4.5) |
+   | `laeuft` | noch nicht beendet (`ende` leer); offen und älter als 24 h → `zu_lang` |
+
+5. **Beginn vor dem Abostart:** Beim ersten Abruf laden bereits Autos. Der echte Beginn aus `last_updated` bleibt
+   erhalten, damit die Dauer stimmt (Kennzeichen `beginn_vor_abostart`); gezählt wird der Vorgang am Tag des
+   Abostarts (`datum`).
+
+Geändert am 30.11.2026: vorher war jeder einzelne `charging`- oder `occupied`-Abschnitt ein eigener Ladevorgang
+(zu viele Vorgänge, zu kurze Dauern).
+
+Grenzen der Regel:
+- `dauer_min` ist eher die **Belegungsdauer**: Stehen nach dem Laden zählt mit, solange `occupied` gemeldet wird.
+  Reine Ladezeit: `charging_s`.
+- Betreiber, die nur `charging` und nie `occupied` melden, haben dadurch kürzere Dauern als andere.
+- Pausiert ein Auto die Ladung 2 min oder länger, entstehen zwei Vorgänge.
+- Offen: Qwello mit auffällig kurzem Median (~5 min).
 
 ### 4.5 Abostart, Abruflücken, Datenabdeckung ✅
 - **Abostart** je Betreiber = erster Abruf mit Daten (HTTP 200) seines dyn-Abos (`polls*.csv`). Einmal

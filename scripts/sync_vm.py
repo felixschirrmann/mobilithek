@@ -13,6 +13,8 @@ Ziel-VM: Umgebungsvariable MOBILITHEK_VM oder Datei config/vm_host.txt (z. B. "u
 - db/1_bronze/abrufe/*.csv: nur das neu angehängte Ende holen.
 - db/2_silver, db/3_gold:  Spiegel der VM (Geändertes holen, auf der VM Gelöschtes lokal löschen).
                            Wird übersprungen, solange der Parser auf der VM läuft.
+- db/SCHEMA.md:            einmal am Tag nach dem Spiegeln die Zahlen hinter den Silver-Spalten neu berechnen
+                           (scripts/abdeckung_schema.py); nur die Arbeitskopie, Commit von Hand.
 """
 from __future__ import annotations
 
@@ -91,6 +93,22 @@ def append_tail(path: str, local_size: int) -> None:
         f.write(data)
 
 
+def schema_zahlen() -> None:
+    """Einmal am Tag die Zahlen hinter den Silver-Spalten in db/SCHEMA.md neu berechnen (scripts/abdeckung_schema.py)."""
+    marke = BASE / "logs" / "abdeckung_schema.datum"
+    heute = time.strftime("%Y-%m-%d")
+    if marke.exists() and marke.read_text(encoding="utf-8").strip() == heute:
+        return
+    r = subprocess.run([sys.executable, str(BASE / "scripts" / "abdeckung_schema.py")], capture_output=True,
+                       text=True, encoding="utf-8", creationflags=NO_WINDOW,
+                       env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    if r.returncode == 0:
+        marke.write_text(heute, encoding="utf-8")
+        log.info("SCHEMA.md-Abdeckung: %s", (r.stdout.strip().splitlines() or ["?"])[-1])
+    else:  # Sync selbst ist trotzdem gelungen; morgen bzw. im nächsten Lauf erneut
+        log.warning("SCHEMA.md-Abdeckung fehlgeschlagen: %s", r.stderr.strip()[-500:])
+
+
 def main() -> int:
     (BASE / "logs").mkdir(exist_ok=True)
     logging.basicConfig(filename=BASE / "logs" / "sync.log", level=logging.INFO, encoding="utf-8",
@@ -163,6 +181,9 @@ def main() -> int:
         ssh(f"mkdir -p {REMOTE_DB}/1_bronze/_state && touch -d @{t_liste} {REMOTE_DB}/1_bronze/_state/laptop_abgleich_ok")
     except Exception as e:  # ohne Marke löscht die VM nichts Neues - unkritisch
         log.warning("Abgleich-Marke nicht gesetzt: %s", e)
+
+    if mirror:
+        schema_zahlen()
 
     msg = (f"{len(get)} Dateien geholt, {len(tails)} Protokolle ergänzt, {removed} gelöscht"
            f"{'' if mirror else ' (Tabellen übersprungen: Parser läuft)'}, {time.monotonic() - t0:.0f}s")
