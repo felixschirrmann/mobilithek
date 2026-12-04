@@ -58,7 +58,9 @@ etl/ref/                     Kreis- und Landesgrenzen (NUTS 2024)
 etl/tests/                   Tests mit synthetischen Daten
 vm/                          Linux-Server: Einrichtung, systemd-Dienst und -Timer, Tagesarchive, Aufräumen,
                              Dateiliste für den Sync
-scripts/                     Windows: Sync zur Kopie (sync_vm.py), geplante Aufgaben, Passwort hinterlegen
+scripts/                     Windows: Sync zur Kopie (sync_vm.py), geplante Aufgaben, Passwort hinterlegen,
+                             Spaltenabdeckung in SCHEMA.md (abdeckung_schema.py)
+serve/                       Abfrage-Datenbank db/mobilithek.duckdb mit Views auf 3_gold und 2_silver (abfrage_db.py)
 ```
 
 ## Voraussetzungen
@@ -102,6 +104,7 @@ Datei `config/vm_host.txt` (`benutzer@host`, nicht im Repo).
 | Gold in einen anderen Ordner rechnen | `python etl/transform/build_gold_dbt.py --gold <Ordner> --arbeit <Ordner>/gold.duckdb` |
 | Gold-Doku (Tabellen, Spalten, Abhängigkeiten) | `db/3_gold/_doku/gold_doku.html` im Browser öffnen |
 | Zwei Gold-Stände vergleichen | `python -X utf8 validation/vergleich_gold.py <alt> <neu>` |
+| Abfrage-Datenbank (Views auf 3_gold und 2_silver, keine Daten) | `python serve/abfrage_db.py`, danach `db/mobilithek.duckdb` öffnen (DuckDB, DBeaver …) und z. B. `FROM agg_tag_ladepunkt` bzw. `FROM silver_status_events`; legt der Sync automatisch an |
 
 Auswertungen lassen sich direkt mit DuckDB abfragen, zum Beispiel:
 

@@ -13,6 +13,7 @@ Ziel-VM: Umgebungsvariable MOBILITHEK_VM oder Datei config/vm_host.txt (z. B. "u
 - db/1_bronze/abrufe/*.csv: nur das neu angehängte Ende holen.
 - db/2_silver, db/3_gold:  Spiegel der VM (Geändertes holen, auf der VM Gelöschtes lokal löschen).
                            Wird übersprungen, solange der Parser auf der VM läuft.
+- db/mobilithek.duckdb:    Abfrage-Datenbank mit Views auf 3_gold und 2_silver (serve/abfrage_db.py), neu bei neuen Tabellen.
 - db/SCHEMA.md:            einmal am Tag nach dem Spiegeln die Zahlen hinter den Silver-Spalten neu berechnen
                            (scripts/abdeckung_schema.py); nur die Arbeitskopie, Commit von Hand.
 """
@@ -91,6 +92,17 @@ def append_tail(path: str, local_size: int) -> None:
     data = ssh(f"tail -c +{local_size + 1} {REMOTE_DB}/{path}", capture_output=True).stdout
     with open(DB / path, "ab") as f:
         f.write(data)
+
+
+def abfrage_db() -> None:
+    """db/mobilithek.duckdb (Views auf 3_gold und 2_silver) anlegen, falls sie fehlt oder eine Tabelle neu ist (serve/abfrage_db.py)."""
+    r = subprocess.run([sys.executable, str(BASE / "serve" / "abfrage_db.py")], capture_output=True, text=True,
+                       encoding="utf-8", creationflags=NO_WINDOW, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    zeile = (r.stdout.strip().splitlines() or [r.stderr.strip()[-300:]])[-1]
+    if r.returncode != 0:
+        log.warning("Abfrage-DB: %s", zeile)
+    elif "angelegt" in zeile:
+        log.info("Abfrage-DB: %s", zeile)
 
 
 def schema_zahlen() -> None:
@@ -183,6 +195,7 @@ def main() -> int:
         log.warning("Abgleich-Marke nicht gesetzt: %s", e)
 
     if mirror:
+        abfrage_db()
         schema_zahlen()
 
     msg = (f"{len(get)} Dateien geholt, {len(tails)} Protokolle ergänzt, {removed} gelöscht"

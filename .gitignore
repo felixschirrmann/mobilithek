@@ -22,6 +22,8 @@ BETRIEB.md
 .env
 LogReport*.csv
 db/_dbt/
+db/*.duckdb
+db/*.duckdb.tmp
 etl/gold_dbt/target/
 etl/gold_dbt/logs/
 etl/gold_dbt/dbt_packages/
