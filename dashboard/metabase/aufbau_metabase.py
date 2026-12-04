@@ -130,8 +130,14 @@ WHERE zeitraum = 'Tag' AND ladepunktart = {{ladepunktart}} AND kennzahl = {{kenn
 ORDER BY datum"""
 
 
+def einstellungen() -> None:
+    # deutsches Zahlenformat: Dezimalkomma, Punkt als Tausendertrenner
+    api("PUT", "/api/setting/custom-formatting", {"value": {"type/Number": {"number_separators": ",."}}})
+
+
 def main() -> None:
     anmelden()
+    einstellungen()
     db_id = datenbank()
     aufraeumen()
 
@@ -173,29 +179,39 @@ def main() -> None:
     dash = api("POST", "/api/dashboard", {"name": DASH_NAME, "collection_id": None,
                                           "description": "Bestand an Ladepunkten (View v_ladepunkt)"})
 
-    def platz(n, schluessel, row, col, sx, sy):
+    def platz(n, schluessel, row, col, sx, sy, hintergrund=True):
         cid, tags = karten[schluessel]
         return {"id": -n, "card_id": cid, "row": row, "col": col, "size_x": sx, "size_y": sy,
-                "visualization_settings": {},
+                "visualization_settings": {} if hintergrund else {"dashcard.background": False},
                 "parameter_mappings": [{"parameter_id": f"p_{t}", "card_id": cid,
                                         "target": ["variable", ["template-tag", t]]} for t in tags]}
+
+    def virtuell(n, anzeige, text, row, col, sx, sy, filter_ids=None):
+        karte = {"id": -n, "card_id": None, "row": row, "col": col, "size_x": sx, "size_y": sy,
+                 "parameter_mappings": [],
+                 "visualization_settings": {"virtual_card": {"name": None, "display": anzeige,
+                                                             "visualization_settings": {}, "dataset_query": {},
+                                                             "archived": False},
+                                            "text": text, "dashcard.background": False}}
+        if filter_ids:
+            karte["inline_parameters"] = filter_ids  # Filter in der Karte statt in der Leiste oben
+        return karte
 
     kopf_text = ("## Ladeinfrastruktur Deutschland\n"
                  "Bestand an Ladepunkten aus der Mobilithek, täglich aktualisiert. "
                  "NLP bis 22 kW · SLP über 22 bis 149 kW · HPC ab 150 kW · "
                  "Ladepunkte ohne Leistungsangabe zählen nur in Gesamt.")
+    # Aufbau wie die Evidence-Seite: Kopf, Kennzahlen ohne Hintergrund, Filterkasten, Ring und Verlauf
     dashcards = [
-        {"id": -100, "card_id": None, "row": 0, "col": 0, "size_x": 18, "size_y": 2, "parameter_mappings": [],
-         "visualization_settings": {"virtual_card": {"name": None, "display": "text", "visualization_settings": {},
-                                                     "dataset_query": {}, "archived": False},
-                                    "text": kopf_text, "dashcard.background": False}},
-        platz(1, "stand", 0, 18, 6, 2),
-        platz(2, "anzahl", 2, 0, 6, 3),
-        platz(3, "leistung", 2, 6, 6, 3),
-        platz(4, "mittel", 2, 12, 6, 3),
-        platz(5, "median", 2, 18, 6, 3),
-        platz(6, "ring", 5, 0, 10, 7),
-        platz(7, "verlauf", 5, 10, 14, 7),
+        virtuell(100, "text", kopf_text, 0, 0, 18, 2),
+        platz(1, "stand", 0, 18, 6, 2, hintergrund=False),
+        platz(2, "anzahl", 2, 0, 6, 3, hintergrund=False),
+        platz(3, "leistung", 2, 6, 6, 3, hintergrund=False),
+        platz(4, "mittel", 2, 12, 6, 3, hintergrund=False),
+        platz(5, "median", 2, 18, 6, 3, hintergrund=False),
+        virtuell(101, "heading", "Filter", 5, 0, 24, 1, [f"p_{v}" for v in VARIABLEN]),
+        platz(6, "ring", 6, 0, 10, 7),
+        platz(7, "verlauf", 6, 10, 14, 7),
     ]
     api("PUT", f"/api/dashboard/{dash['id']}", {"parameters": parameter, "dashcards": dashcards, "width": "full",
                                                  "auto_apply_filters": True})
