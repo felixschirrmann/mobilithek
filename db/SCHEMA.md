@@ -7,7 +7,7 @@ Grundlage: Bestandsaufnahme aller bisher gelieferten Rohdaten
 - dynamisch: 38 Betreiber, 7.354 Pakete, rund 528.000 Statusmeldungen (ca. 1 Stunde)
 - noch ohne Daten: evry (dyn/stat), k_u_l_rudnick_stat, parklade (HTTP 404), 17 beantragte Abos
 
-Legende: ✅ in echten Daten belegt (Zahl = Angebote, die das Feld füllen / Angebote mit Daten dieser Art; Abschnitt 3: Stand 3.12.2026, 44 Angebote mit Stammdaten, 39 mit dyn-Daten; täglich neu berechnet von `scripts/abdeckung_schema.py`) · ⚠️ Annahme · ❓ Entscheidung offen
+Legende: ✅ in echten Daten belegt (Zahl = Angebote, die das Feld füllen / Angebote mit Daten dieser Art; Abschnitt 3: Stand 4.12.2026, 44 Angebote mit Stammdaten, 39 mit dyn-Daten; täglich neu berechnet von `scripts/abdeckung_schema.py`) · ⚠️ Annahme · ❓ Entscheidung offen
 
 ---
 

@@ -24,7 +24,7 @@ GOLD = BASE / "db" / "3_gold"
 SILVER = BASE / "db" / "2_silver"
 ZIEL = BASE / "db" / "mobilithek.duckdb"
 # älteres Speicherformat (lesbar ab DuckDB 0.10), damit auch Werkzeuge mit älterem DuckDB die Datei öffnen
-# (SQLTools-Treiber: Random Fractals mit 0.10.2, Evidence mit 1.3)
+# (z. B. SQLTools-Treiber von Evidence und Random Fractals, beide mit DuckDB 0.10.2)
 SPEICHERFORMAT = "v1.0.0"
 
 # frühere Namen (bis 30.11.2026) funktionieren weiter
