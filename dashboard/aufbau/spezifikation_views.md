@@ -8,7 +8,7 @@ Dashboard-Werkzeug zum Einsatz kommt, wird erst entschieden, wenn die Views fert
 
 | Bereich | View | Inhalt |
 |---|---|---|
-| A | `v_ladepunkt` | Bestand an Ladepunkten, Ladestationen und Ladestandorten: Anzahl und Ladeleistung |
+| A | `v_ladepunkt` | Bestand an Ladepunkten: Anzahl und Ladeleistung |
 | B | `v_status` | Status frei, belegt, außer Betrieb, unbekannt |
 | C | `v_ladevorgang` | Ladevorgänge: Anzahl und Dauer |
 | D | `v_datenqualitaet` | Aussagekraft der Daten (Abdeckung als KPIs) |
@@ -33,10 +33,9 @@ eigene Zeile mit fertigem `wert`.
 
 | Spalte | Bedeutung | in |
 |---|---|---|
-| `zeitraum` | `Tag`, `Aktuell` (nur A) oder `Gesamt (abgeschlossene Tage)` (nur B, C) | A, B, C |
+| `zeitraum` | `Tag`, `Gesamt` (A: aktueller Stand) oder `Gesamt (abgeschlossene Tage)` (B, C) | A, B, C |
 | `datum` | Tag; leer bei `zeitraum` ≠ `Tag` | A, B, C |
-| `ebene` | `Ladepunkt`, `Ladestation`, `Ladestandort` | A |
-| `ladepunktart` | eine der sechs Ladepunktkategorien oder `Gesamt` | A, B, C, (D) |
+| `ladepunktart` | `NLP`, `SLP`, `HPC` oder `Gesamt` | A, B, C, (D) |
 | `status` | `frei`, `belegt`, `außer Betrieb`, `unbekannt` | B |
 | `kennzahl` | was gezählt bzw. gemessen wird | A, B, C |
 | `metrik` | `absolut` oder `anteilig` | A, B |
@@ -50,20 +49,20 @@ Legende nötig.
 
 ### Ladepunktart
 
-Es sind die Werte von `ladepunkt_kategorie` (Macro `etl/gold_dbt/macros/ladepunkt_kategorie.sql`, eingeteilt nach
-`max_power_kw`), dazu `Gesamt`:
+Vier Werte, eingeteilt nach `max_power_kw` (Grenzen wie im Macro `etl/gold_dbt/macros/ladepunkt_kategorie.sql`,
+die drei HPC-Klassen zusammengefasst):
 
-| ladepunktart | Regel |
-|---|---|
-| Normalladepunkt (bis 22 kW) | ≤ 22 kW |
-| Schnellladepunkt (über 22 bis 149 kW) | > 22 und < 150 kW |
-| HPC 150-299 kW | 150–299 kW |
-| HPC 300-349 kW | 300–349 kW |
-| HPC ab 350 kW | ≥ 350 kW |
-| unbekannt | keine Leistungsangabe oder ≤ 0 |
-| Gesamt | alle Ladepunkte |
+| ladepunktart | Regel | aus `ladepunkt_kategorie` |
+|---|---|---|
+| NLP | ≤ 22 kW | Normalladepunkt (bis 22 kW) |
+| SLP | > 22 und < 150 kW | Schnellladepunkt (über 22 bis 149 kW) |
+| HPC | ≥ 150 kW | HPC 150-299 kW, HPC 300-349 kW, HPC ab 350 kW |
+| Gesamt | alle Ladepunkte | alle |
 
-- `Gesamt` wird in der View mitgerechnet, über `GROUPING SETS` und `coalesce(ladepunkt_kategorie, 'Gesamt')`.
+- Ladepunkte ohne Leistungsangabe (Kategorie `unbekannt`, heute 8.659) zählen **nur in `Gesamt`** und haben keine
+  eigene Zeile. NLP + SLP + HPC ergeben deshalb weniger als `Gesamt`, die Anteile zusammen weniger als 100 %.
+- `Gesamt` wird in der View mitgerechnet, über `GROUPING SETS` und `grouping()`. Ein `coalesce(…, 'Gesamt')`
+  reicht nicht, weil Ladepunkte ohne Leistungsangabe ebenfalls leer sind.
 - Das Dashboard summiert nie selbst über Kategorien, weil sich Mediane und Werte je Station nicht nachträglich
   zusammenfassen lassen.
 
@@ -91,8 +90,6 @@ Wert von `erstmals`, heute der 27.11.2026. Diese Regel gilt für A und für die 
 - Die Daten beginnen am 27.11.2026 (`erstmals`), die Tageswerte von `agg_tag_ladepunkt` am 29.11.2026.
 - Leistung und Kategorie haben keine Historie. Vergangene Tage werden mit dem heutigen Stand aus `dim_ladepunkt`
   gerechnet.
-- `station_id` und `site_id` sind nur innerhalb einer Quelle eindeutig. Gezählt wird deshalb nach
-  `(quelle, station_id)` bzw. `(quelle, site_id)`, jeweils aus der Stammquelle in `dim_ladepunkt`.
 
 ---
 
@@ -103,41 +100,35 @@ Wert von `erstmals`, heute der 27.11.2026. Diese Regel gilt für A und für die 
 **Zeiträume**
 
 - `Tag`: Verlauf auf Tagesbasis seit Beginn.
-- `Aktuell`: Bestand insgesamt, also der aktuelle Stand (`aktiv = true`). Er entspricht dem heutigen Tag im
-  Verlauf.
+- `Gesamt`: Bestand insgesamt, also der aktuelle Stand (`aktiv = true`). Er entspricht dem heutigen Tag im
+  Verlauf. Anders als bei B und C ist das kein Durchschnitt über den Zeitraum.
 - A braucht kein `tag_abgeschlossen`, weil der Bestand ein Stand ist und keine Summe über den Tag.
 
 **Filter**
 
 | Filter | Spalte | Werte |
 |---|---|---|
-| Kategorie | `ebene` | Ladepunkt, Ladestation, Ladestandort |
-| Ladepunktart | `ladepunktart` | sechs Kategorien + Gesamt, **nur bei Ebene Ladepunkt**; Ladestation und Ladestandort nur `Gesamt` |
+| Ladepunktart | `ladepunktart` | NLP, SLP, HPC, Gesamt |
 | Anzahl / Ladeleistung | `kennzahl` | `Anzahl`, `Ladeleistung` |
-| Metrik | `metrik` | `absolut`, `anteilig` (nur bei Ebene Ladepunkt) |
+| Metrik | `metrik` | `absolut`, `anteilig` |
 | Mittel / Median | `statistik` | siehe Tabelle unten |
 
-**Zeilen je Ebene**
+**Zeilen**
 
-| ebene | kennzahl | statistik | wert | einheit |
+| kennzahl | metrik | statistik | wert | einheit |
 |---|---|---|---|---|
-| Ladepunkt | Anzahl | Summe | Anzahl Ladepunkte | Anzahl |
-| Ladepunkt | Ladeleistung | Summe | Summe `max_power_kw` | kW |
-| Ladepunkt | Ladeleistung | Mittel je Ladepunkt / Median je Ladepunkt | `avg` / `median` von `max_power_kw` | kW |
-| Ladestation | Anzahl | Summe | Anzahl Stationen mit mind. einem Ladepunkt im Bestand | Anzahl |
-| Ladestation | Anzahl | Mittel je Ladestation / Median je Ladestation | Ladepunkte je Station | Anzahl |
-| Ladestation | Ladeleistung | Summe | Summe kW aller Ladepunkte | kW |
-| Ladestation | Ladeleistung | Mittel je Ladestation / Median je Ladestation | kW je Station | kW |
-| Ladestandort | wie Ladestation, nur mit `site_id` und Bezeichnung `… je Ladestandort` | | | |
+| Anzahl | absolut | Summe | Anzahl Ladepunkte | Anzahl |
+| Anzahl | anteilig | Summe | Anteil an `Gesamt` | % |
+| Ladeleistung | absolut | Summe | Summe `max_power_kw` | kW |
+| Ladeleistung | anteilig | Summe | Anteil an `Gesamt` | % |
+| Ladeleistung | absolut | Mittel je Ladepunkt / Median je Ladepunkt | `avg` / `median` von `max_power_kw` | kW |
 
-- **Anteilig**: nur bei Ebene Ladepunkt und `statistik = Summe`. Wert der Ladepunktart geteilt durch den Wert von
-  `Gesamt` am selben Tag, Einheit `%`.
-- Bei Ebene Ladestation oder Ladestandort gibt es keine Anteile, weil diese Ebenen nicht nach Ladepunktart
-  aufgeteilt werden.
-- Bei Ebene Ladepunkt gibt es kein Mittel und keinen Median der Anzahl, weil der Wert immer 1 wäre. Diese Zeilen
-  entfallen.
-- Ladepunktart `unbekannt` hat keine Leistung. Ihre Zeilen für die Ladeleistung bleiben leer. Im Anteil der Leistung
-  zählt sie nicht mit.
+- **Anteilig**: nur bei `statistik = Summe`. Wert der Ladepunktart geteilt durch den Wert von `Gesamt` am selben
+  Tag.
+- Kein Mittel und kein Median der Anzahl, weil der Wert je Ladepunkt immer 1 wäre.
+- Ladepunkte ohne Leistungsangabe zählen bei der Anzahl nur in `Gesamt` und bei der Ladeleistung gar nicht. Die
+  Anteile von NLP, SLP und HPC an der Anzahl ergeben deshalb weniger als 100 %, an der Ladeleistung genau 100 %.
+- Ladestationen und Ladestandorte sind seit 04.12.2026 nicht mehr Teil der View (vorher Spalte `ebene`).
 
 ---
 
@@ -172,7 +163,7 @@ Stand (`tag_s`). B bezieht sich auf denselben Bestand wie A.
 
 | Filter | Spalte | Werte |
 |---|---|---|
-| Ladepunktart | `ladepunktart` | sechs Kategorien + Gesamt |
+| Ladepunktart | `ladepunktart` | NLP, SLP, HPC, Gesamt |
 | Anzahl / Anteilig je Ladepunktart | `metrik` | `absolut`, `anteilig` (Anteil des Status an allen Status derselben Ladepunktart) |
 | Mittel / Median | `statistik` | `Summe`, `Mittel je Ladepunkt und Tag`, `Median je Ladepunkt und Tag` |
 | Stunden / h/24 | `einheit` | `Stunden`, `h/24` (Zeit geteilt durch `tag_s`) |
@@ -209,7 +200,7 @@ Zusätzlich gibt es die Spalte `kennzahl`:
 
 | Filter | Spalte | Werte |
 |---|---|---|
-| Ladepunktart | `ladepunktart` | sechs Kategorien + Gesamt |
+| Ladepunktart | `ladepunktart` | NLP, SLP, HPC, Gesamt |
 | Anzahl / Dauer | `kennzahl` | `Anzahl Ladevorgänge`, `Dauer Ladevorgänge` |
 | Mittel / Median | `statistik` | siehe Tabelle unten |
 
@@ -230,7 +221,7 @@ Zusätzlich gibt es die Spalte `kennzahl`:
 ## 5. D – Aussagekraft der Daten (`v_datenqualitaet`)
 
 **Spalten:** `bereich`, `kennzahl`, `zaehler`, `nenner`, `anteil_pct`. Jede Zeile ist eine KPI-Kachel im Dashboard.
-Optional kommt `ladepunktart` (sechs Kategorien + Gesamt) für die Ladepunkt-Kennzahlen dazu.
+Optional kommt `ladepunktart` (NLP, SLP, HPC, Gesamt) für die Ladepunkt-Kennzahlen dazu.
 
 | bereich | kennzahl | zaehler | nenner |
 |---|---|---|---|
@@ -251,9 +242,9 @@ Optional kommt `ladepunktart` (sechs Kategorien + Gesamt) für die Ladepunkt-Ken
 
 ## 6. Prüfungen nach dem Anlegen
 
-- **Doppelzählung:** Summe über die sechs Kategorien = `Gesamt`, bei Anzahl, Ladeleistung, Ladevorgängen und
+- **Doppelzählung:** Summe über NLP, SLP, HPC und Ladepunkte ohne Leistungsangabe = `Gesamt`, bei Anzahl, Ladeleistung, Ladevorgängen und
   Stunden.
-- **Anteile:** Bei A und B ergeben die Anteile zusammen 100 % je Tag und Ladepunktart.
+- **Anteile:** Bei B ergeben die Anteile der Status zusammen 100 % je Tag und Ladepunktart; bei A die Anteile an der Ladeleistung 100 %, an der Anzahl 100 % abzüglich der Ladepunkte ohne Leistungsangabe.
 - **Status:** Die Stunden je Ladepunkt und abgeschlossenem Tag ergeben 24 h.
 - **Bestand:** Bei A ist die Anzahl Ladepunkte am heutigen Tag gleich der Anzahl der aktiven Ladepunkte in
   `dim_ladepunkt`.

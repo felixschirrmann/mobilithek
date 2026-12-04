@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: mobilithek
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /home/ubuntu/grafana-test/dashboards

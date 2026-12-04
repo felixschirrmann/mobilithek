@@ -1,0 +1,589 @@
+{
+  "uid": "mobilithek-ladepunkte",
+  "title": "Ladepunkte",
+  "description": "Bestand an Ladepunkten (View v_ladepunkt)",
+  "tags": [
+    "mobilithek"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 3,
+  "editable": true,
+  "graphTooltip": 0,
+  "refresh": "15m",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "timepicker": {
+    "hidden": true
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "ladepunktart",
+        "label": "Ladepunktart",
+        "type": "query",
+        "datasource": {
+          "type": "motherduck-duckdb-datasource",
+          "uid": "mobilithek-duckdb"
+        },
+        "query": "SELECT ladepunktart FROM v_ladepunkt GROUP BY ladepunktart ORDER BY min(ladepunktart_sort)",
+        "definition": "SELECT ladepunktart FROM v_ladepunkt GROUP BY ladepunktart ORDER BY min(ladepunktart_sort)",
+        "refresh": 1,
+        "sort": 0,
+        "current": {
+          "text": "Gesamt",
+          "value": "Gesamt"
+        }
+      },
+      {
+        "name": "kennzahl",
+        "label": "Kennzahl",
+        "type": "query",
+        "datasource": {
+          "type": "motherduck-duckdb-datasource",
+          "uid": "mobilithek-duckdb"
+        },
+        "query": "SELECT DISTINCT kennzahl FROM v_ladepunkt ORDER BY 1",
+        "definition": "SELECT DISTINCT kennzahl FROM v_ladepunkt ORDER BY 1",
+        "refresh": 1,
+        "sort": 0,
+        "current": {
+          "text": "Anzahl",
+          "value": "Anzahl"
+        }
+      },
+      {
+        "name": "metrik",
+        "label": "Metrik",
+        "type": "query",
+        "datasource": {
+          "type": "motherduck-duckdb-datasource",
+          "uid": "mobilithek-duckdb"
+        },
+        "query": "SELECT DISTINCT metrik FROM v_ladepunkt ORDER BY 1",
+        "definition": "SELECT DISTINCT metrik FROM v_ladepunkt ORDER BY 1",
+        "refresh": 1,
+        "sort": 0,
+        "current": {
+          "text": "absolut",
+          "value": "absolut"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 18,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "## Ladeinfrastruktur Deutschland\nBestand an Ladepunkten aus der Mobilithek, täglich aktualisiert. <span style=\"opacity:0.7\">NLP bis 22 kW · SLP über 22 bis 149 kW · HPC ab 150 kW · Ladepunkte ohne Leistungsangabe zählen nur in Gesamt.</span>"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Stand der Daten",
+      "transparent": true,
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 3
+      },
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "mobilithek-duckdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": 1,
+          "rawSql": "SELECT strftime(max(datum), '%d.%m.%Y') AS stand FROM v_ladepunkt WHERE zeitraum = 'Tag'"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^stand$/",
+          "values": false
+        },
+        "textMode": "value",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "text": {
+          "valueSize": 22
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3b4a5a"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Ladepunkte",
+      "description": "Anzahl Ladepunkte im Bestand; Veränderung zum Vortag",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "mobilithek-duckdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": 1,
+          "rawSql": "SELECT CAST(datum AS TIMESTAMP) AS time, wert FROM v_ladepunkt WHERE zeitraum = 'Tag' AND ladepunktart = 'Gesamt' AND metrik = 'absolut' AND kennzahl = 'Anzahl' AND statistik = 'Summe' ORDER BY datum"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value",
+        "colorMode": "none",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "showPercentChange": true,
+        "percentChangeColorMode": "standard",
+        "wideLayout": true
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "unit": "locale",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4e79a7"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Ladeleistung (GW)",
+      "description": "Summe der Höchstleistung aller Ladepunkte; Veränderung zum Vortag",
+      "transparent": true,
+      "gridPos": {
+        "x": 6,
+        "y": 3,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "mobilithek-duckdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": 1,
+          "rawSql": "SELECT CAST(datum AS TIMESTAMP) AS time, wert / 1e6 AS wert FROM v_ladepunkt WHERE zeitraum = 'Tag' AND ladepunktart = 'Gesamt' AND metrik = 'absolut' AND kennzahl = 'Ladeleistung' AND statistik = 'Summe' ORDER BY datum"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value",
+        "colorMode": "none",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "showPercentChange": true,
+        "percentChangeColorMode": "standard",
+        "wideLayout": true
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2,
+          "unit": "locale",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4e79a7"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Ø Ladeleistung je Ladepunkt (kW)",
+      "description": "Mittelwert der Höchstleistung je Ladepunkt (ohne Ladepunkte ohne Leistungsangabe)",
+      "transparent": true,
+      "gridPos": {
+        "x": 12,
+        "y": 3,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "mobilithek-duckdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": 1,
+          "rawSql": "SELECT CAST(datum AS TIMESTAMP) AS time, wert FROM v_ladepunkt WHERE zeitraum = 'Tag' AND ladepunktart = 'Gesamt' AND metrik = 'absolut' AND kennzahl = 'Ladeleistung' AND statistik = 'Mittel je Ladepunkt' ORDER BY datum"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value",
+        "colorMode": "none",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "showPercentChange": true,
+        "percentChangeColorMode": "standard",
+        "wideLayout": true
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1,
+          "unit": "locale",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4e79a7"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Median Ladeleistung je Ladepunkt (kW)",
+      "description": "Median der Höchstleistung je Ladepunkt (ohne Ladepunkte ohne Leistungsangabe)",
+      "transparent": true,
+      "gridPos": {
+        "x": 18,
+        "y": 3,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "mobilithek-duckdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": 1,
+          "rawSql": "SELECT CAST(datum AS TIMESTAMP) AS time, wert FROM v_ladepunkt WHERE zeitraum = 'Tag' AND ladepunktart = 'Gesamt' AND metrik = 'absolut' AND kennzahl = 'Ladeleistung' AND statistik = 'Median je Ladepunkt' ORDER BY datum"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value",
+        "colorMode": "none",
+        "graphMode": "area",
+        "justifyMode": "center",
+        "showPercentChange": true,
+        "percentChangeColorMode": "standard",
+        "wideLayout": true
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1,
+          "unit": "locale",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#4e79a7"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "type": "piechart",
+      "title": "Aufteilung nach Ladepunktart",
+      "description": "${kennzahl} · ${metrik}. Anteile aus den absoluten Summen; die Beschriftung zeigt je nach Metrik den Wert (Ladeleistung in MW) oder den Anteil.",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 10,
+        "h": 12
+      },
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "mobilithek-duckdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": 1,
+          "rawSql": "WITH s AS (SELECT ladepunktart, wert, ladepunktart_sort FROM v_ladepunkt WHERE zeitraum = 'Gesamt' AND kennzahl = ${kennzahl:sqlstring} AND metrik = 'absolut' AND statistik = 'Summe'), r AS (SELECT ladepunktart AS art, wert, ladepunktart_sort AS sort FROM s WHERE ladepunktart <> 'Gesamt' UNION ALL SELECT 'ohne Leistungsangabe', max(wert) FILTER (ladepunktart = 'Gesamt') - sum(wert) FILTER (ladepunktart <> 'Gesamt'), 9 FROM s HAVING max(wert) FILTER (ladepunktart = 'Gesamt') - sum(wert) FILTER (ladepunktart <> 'Gesamt') > 0.5), t AS (SELECT *, 100.0 * wert / sum(wert) OVER () AS pct FROM r) SELECT art || ' · ' || CASE WHEN ${metrik:sqlstring} = 'anteilig' THEN replace(printf('%.1f', pct), '.', ',') || ' %' WHEN ${kennzahl:sqlstring} = 'Ladeleistung' THEN replace(format('{:,}', CAST(round(wert / 1000) AS BIGINT)), ',', '.') || ' MW' ELSE replace(format('{:,}', CAST(round(wert) AS BIGINT)), ',', '.') END AS name, wert FROM t ORDER BY sort"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        },
+        "pieType": "donut",
+        "displayLabels": [
+          "name"
+        ],
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "unit": "locale",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^NLP.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4e79a7"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^SLP.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#f28e2b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^HPC.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e15759"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^ohne.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#bab0ac"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Verlauf je Tag: ${ladepunktart}",
+      "description": "${kennzahl} · ${metrik}",
+      "transparent": true,
+      "gridPos": {
+        "x": 10,
+        "y": 8,
+        "w": 14,
+        "h": 12
+      },
+      "datasource": {
+        "type": "motherduck-duckdb-datasource",
+        "uid": "mobilithek-duckdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": 1,
+          "rawSql": "SELECT CAST(datum AS TIMESTAMP) AS time, wert AS \"${ladepunktart}\" FROM v_ladepunkt WHERE zeitraum = 'Tag' AND ladepunktart = ${ladepunktart:sqlstring} AND kennzahl = ${kennzahl:sqlstring} AND metrik = ${metrik:sqlstring} AND statistik = 'Summe' ORDER BY datum"
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1,
+          "unit": "locale",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3b4a5a"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 25,
+            "gradientMode": "opacity",
+            "showPoints": "always",
+            "pointSize": 5,
+            "axisLabel": "${kennzahl} (${metrik})",
+            "axisBorderShow": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "NLP"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4e79a7"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "SLP"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#f28e2b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "HPC"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e15759"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Gesamt"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3b4a5a"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
