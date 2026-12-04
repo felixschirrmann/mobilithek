@@ -93,6 +93,61 @@ def test_dyn_nur_aenderungen():
     assert sum(len(v) for v in out.values()) == 1
 
 
+def snap_doc(punkte, protokoll="snapshotPull", lu="2026-11-29T13:00:00Z", container=True):
+    """Paket mit den Ladepunkten {id: status}; protokoll None = ohne exchangeInformation."""
+    pub = {"aegiEnergyInfrastructureStatusPublication": {
+        "publicationTime": "2026-11-29T13:00:05Z",
+        "energyInfrastructureSiteStatus": [{"reference": {"idG": "site-1"}, "energyInfrastructureStationStatus": [{
+            "reference": {"idG": "station-1"},
+            "refillPointStatus": [{"aegiElectricChargingPointStatus": {
+                "reference": {"idG": pid}, "lastUpdated": lu, "status": {"value": stt}}}
+                for pid, stt in punkte.items()]}]}]}}
+    if not container:
+        return {"payload": pub}
+    mc = {"payload": [pub]}
+    if protokoll:
+        mc["exchangeInformation"] = {"exchangeContext": {"codedExchangeProtocol": {"value": protokoll}}}
+    return {"messageContainer": mc}
+
+
+def test_gesamtstand():
+    st = {"last_file": {}, "status": {}, "price": {}}
+    out, prices, stats, ges = defaultdict(list), [], defaultdict(int), []
+    t1, t2, t3 = T0.replace(hour=13, minute=1), T0.replace(hour=14), T0.replace(hour=15)
+    alle = {f"p{i}": "available" for i in range(10)}
+    pd.parse_package(snap_doc(alle, "deltaPull", lu="2026-11-29T12:00:00Z"), "x_dyn", "a", T0, st, out, prices, stats, ges)
+    assert sum(len(v) for v in out.values()) == 10 and not ges  # Delta: keine Gesamtstand-Zeile
+    # Teil-Gesamtstand (2 von 10 < 80 %): nichts wird als nicht gemeldet markiert
+    out.clear()
+    pd.parse_package(snap_doc({"p0": "charging", "p1": "available"}), "x_dyn", "b", t1, st, out, prices, stats, ges)
+    rows = [r for v in out.values() for r in v]
+    assert [(r["point_id"], r["aus_gesamtstand"]) for r in rows] == [("p0", False)]
+    assert (ges[-1]["vollstaendig"], ges[-1]["n_lp"], ges[-1]["n_bekannt"], ges[-1]["n_nicht_gemeldet"]) == (False, 2, 10, 0)
+    # vollständiger Gesamtstand (8 von 10): p8, p9 nicht gemeldet; p1 korrigiert
+    out.clear()
+    voll = {f"p{i}": "available" for i in range(8)} | {"p0": "charging", "p1": "outOfOrder"}
+    pd.parse_package(snap_doc(voll, lu="2026-11-29T13:30:00Z"), "x_dyn", "c", t2, st, out, prices, stats, ges)
+    rows = {r["point_id"]: r for v in out.values() for r in v}
+    assert set(rows) == {"p1", "p8", "p9"}, rows
+    assert rows["p1"]["aus_gesamtstand"] and rows["p1"]["status"] == "outOfOrder"
+    assert rows["p8"]["status"] == "nicht_gemeldet" and rows["p8"]["status_kategorie"] == "unbekannt"
+    assert rows["p8"]["last_updated"] == t2 and rows["p8"]["aus_gesamtstand"]
+    g = ges[-1]
+    assert (g["vollstaendig"], g["n_korrektur"], g["n_nicht_gemeldet"], g["protokoll"]) == (True, 1, 2, "snapshotPull")
+    # nächster Gesamtstand ohne p8/p9: keine erneute Meldung, bekannt sind jetzt 8
+    out.clear()
+    pd.parse_package(snap_doc(voll, lu="2026-11-29T13:30:00Z"), "x_dyn", "d", t2, st, out, prices, stats, ges)
+    assert not out and ges[-1]["n_bekannt"] == 8 and ges[-1]["n_nicht_gemeldet"] == 0
+    # p8 taucht wieder auf, mit altem Zeitstempel -> gilt ab Abruf
+    pd.parse_package(snap_doc({"p8": "available"}, "deltaPull", lu="2026-11-29T11:00:00Z"), "x_dyn", "e", t3, st, out,
+                     prices, stats, ges)
+    rows = [r for v in out.values() for r in v]
+    assert [(r["point_id"], r["status"], r["last_updated"]) for r in rows] == [("p8", "available", t3)]
+    # Paket ohne messageContainer -> Zeile mit container = false
+    pd.parse_package(snap_doc({"p0": "charging"}, container=False), "x_dyn", "f", t3, st, out, prices, stats, ges)
+    assert (ges[-1]["container"], ges[-1]["protokoll"], ges[-1]["vollstaendig"]) == (False, None, False)
+
+
 def test_stat_felder_und_preis_referenz():
     sites, stations, points, prices, pub, bna = ps.parse_package(stat_doc())
     s, p = sites[0], points[0]

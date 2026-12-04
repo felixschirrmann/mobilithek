@@ -20,6 +20,31 @@ models:
       - name: dyn_abo
         description: Aktives dyn-Abo in der Konfiguration.
         data_tests: [not_null]
+      - name: gesamtstand_je_tag
+        description: >
+          Vollständige Gesamtstände (Snapshots mit mindestens 80 % der gemeldeten Ladepunkte) je Tag, letzte 7 Tage
+          (frühestens ab Beginn der Aufzeichnung, SCHEMA.md 4.11). Nur dyn-Abos.
+      - name: gesamtstand_max_abstand_h
+        description: Längste Zeit ohne vollständigen Gesamtstand im Fenster (h), Fensterbeginn und Stand als Grenzen.
+      - name: gesamtstand_letzter
+        description: Abrufzeit des letzten vollständigen Gesamtstands.
+      - name: gesamtstand_teilweise
+        description: Als Gesamtstand gekennzeichnete Pakete mit weniger als 80 % der Ladepunkte (falsch gekennzeichnet).
+      - name: gesamtstand_korrekturen
+        description: Statuswerte, die erst ein Gesamtstand geändert hat (vorher fehlende Änderungsmeldung).
+      - name: gesamtstand_nicht_gemeldet
+        description: Ladepunkte, die in einem vollständigen Gesamtstand fehlten (Status nicht_gemeldet).
+      - name: ohne_container
+        description: Pakete ohne messageContainer im Fenster (für dyn im AFIR-Profil nicht zulässig).
+      - name: gesamtstand_bewertung
+        description: >
+          ok (spätestens alle var('gesamtstand_max_h') Stunden ein vollständiger Gesamtstand, Vorgabe AFIR-Profil 6 h),
+          zu selten, keine, falsch gekennzeichnet (nur Teil-Gesamtstände), ohne messageContainer;
+          leer = kein dyn-Abo oder weniger als 6 h beobachtet.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['ok', 'zu selten', 'keine', 'falsch gekennzeichnet', 'ohne messageContainer']
 
   - name: fct_abruf_luecke
     description: Abruflücken der dyn-Abos über 60 Minuten (Grundlage für unplausible Ladevorgänge).

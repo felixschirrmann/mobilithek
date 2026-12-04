@@ -104,7 +104,7 @@ letztes gebaut. Herkunft je Gold-Tabelle: Abschnitt 6.
 |---|---|---|
 | 1 | Hülle uneinheitlich: stat immer `payload`; dyn meist `messageContainer.payload[]`, bei manchen direkt `payload` ✅ | Parser sucht die Publikation generisch |
 | 2 | Dyn-Meldungen verweisen nur per UUID auf Ladepunkte; **alle** dyn-UUIDs finden sich in den Stammdaten **desselben** Betreibers ✅ 38/38 | Join `status_events` → `dim_ladepunkt` über (`betreiber`, `point_id`) |
-| 3 | Dyn = nur Änderungen (deltaPull), stat = Vollbestand ✅ | Stat: jedes Paket ist ein Schnappschuss; dyn: Anfangsstatus je Ladepunkt unbekannt bis zur ersten Meldung |
+| 3 | Dyn = Änderungen (deltaPull) plus regelmäßige Gesamtstände (snapshotPull), stat = Vollbestand ✅ | Stat: jedes Paket ist ein Schnappschuss; dyn: Anfangsstatus je Ladepunkt unbekannt bis zur ersten Meldung; Gesamtstände siehe 4.11 |
 | 4 | 12 verschiedene Statuswerte ✅ (siehe 4.1) | Zuordnung zu 4 Kategorien |
 | 5 | Zusätzliche Statusfelder: `operationStatus` (19), `openingStatus` (17), Ladeleistung/Restzeit (3) ✅ | eigene, optionale Spalten |
 | 6 | Preise vielfältig: pro kWh, pro Minute (oft erst **ab Minute X** = Blockiergebühr), Grundpreis, Pauschale, Preisdeckel ✅ | Tabelle `preise` mit `from_minute`, `to_minute`, `price_cap` |
@@ -138,6 +138,7 @@ Duplikatschlüssel: (`betreiber`, `point_id`, `last_updated`, `status`)
 | current_power_kw | DOUBLE | currentChargingPower / 1000 | ✅ 4/39 |
 | remaining_min | DOUBLE | remainingChargingTime | ✅ 2/39 |
 | status_text | VARCHAR | statusDescription | ✅ 2/39 |
+| aus_gesamtstand | BOOLEAN | abgeleitet: Zeile stammt aus einem vollständigen Gesamtstand (Korrektur oder `nicht_gemeldet`, 4.11); leer bei Zeilen vor dem 4.12.2026 | |
 
 ### 3.2 `preise` (dyn und stat) – eine Zeile je Preisbestandteil
 Duplikatschlüssel: (`betreiber`, `point_id`, `rate_id`, `rate_last_updated`, `price_type`, `from_minute`)
@@ -219,6 +220,21 @@ Schlüssel: (`betreiber`, `point_id`, `gueltig_von`)
 
 ### 3.6 `abrufe` – Abrufprotokoll (aus polls.csv), unverändert ✅
 
+### 3.7 `gesamtstaende` (dyn) – eine Zeile je Gesamtstand-Paket (ab 4.12.2026)
+Geschrieben für jedes Paket, das als Gesamtstand gekennzeichnet ist (`snapshotPull`/`snapshotPush`) oder keinen
+`messageContainer` hat. Grundlage für die Feed-Qualität in `dim_abo` (4.11).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| publication_time | TIMESTAMPTZ | publicationTime |
+| container | BOOLEAN | Paket hat einen `messageContainer` |
+| protokoll | VARCHAR | messageContainer.exchangeInformation.exchangeContext.codedExchangeProtocol |
+| n_lp | INTEGER | Ladepunkte im Paket |
+| n_bekannt | INTEGER | bis dahin gemeldete Ladepunkte des Angebots (ohne `nicht_gemeldet`) |
+| vollstaendig | BOOLEAN | Gesamtstand mit mindestens 80 % von `n_bekannt` |
+| n_korrektur | INTEGER | Ladepunkte, deren Status erst dieser Gesamtstand geändert hat |
+| n_nicht_gemeldet | INTEGER | Ladepunkte, die darin fehlten und `nicht_gemeldet` erhielten |
+
 ---
 
 ## 4. Regeln
@@ -229,7 +245,7 @@ Schlüssel: (`betreiber`, `point_id`, `gueltig_von`)
 | **frei** | available (314.713) | ✅ |
 | **belegt** | charging (140.094), occupied (27.265), blocked (14.870), reserved (26) | ✅ entschieden |
 | **außer Betrieb** | inoperative (6.792), unavailable (5.313), outOfOrder (5.222), faulted (1.356) | ✅ |
-| **unbekannt** | unknown (11.020), removed (1.601), planned (12) | ✅ |
+| **unbekannt** | unknown (11.020), removed (1.601), planned (12); `nicht_gemeldet` (vom Parser, 4.11) | ✅ |
 
 ### 4.2 Stammdaten-Verlauf: nur Änderungen speichern ✅
 Die Tabellen `dim_standort`, `dim_station`, `dim_ladepunkt` speichern je Objekt eine Zeile pro **Änderung**
@@ -454,6 +470,31 @@ Nur ein Hinweis, keine Zusicherung: viele Betreiber nennen den Zugang nicht. Sta
 liefern denselben Hinweis. Steht in `dim_ladepunkt` und allen fct_/agg_-Tabellen zum Filtern
 (`WHERE zugang_hinweis IS NULL` = ohne erkennbar private Ladepunkte).
 
+
+### 4.11 Gesamtstände (Snapshots) ✅ (4.12.2026)
+Laut AFIR-Profil (Kapitel 2.2, Rev2) sendet jedes dyn-Angebot neben den Änderungen (Delta) spätestens nach 3.500
+Änderungsmeldungen oder 6 Stunden einen Gesamtstand aller Ladepunkte. Die Mobilithek liefert ihn beim Abholen als
+`codedExchangeProtocol` = `snapshotPull` (bzw. `snapshotPush`).
+
+- **Vollständig** ist ein Gesamtstand mit mindestens 80 % der bis dahin gemeldeten Ladepunkte des Angebots. Manche
+  Angebote kennzeichnen auch Teilmeldungen als Gesamtstand (volkswagengroupcharging: 1 Ladepunkt je Paket,
+  road_public_network, elu_mobility); diese gelten als Deltas.
+- Zeilen aus einem vollständigen Gesamtstand tragen `aus_gesamtstand = true`. Weicht der Status von unserem Stand ab,
+  fehlte vorher eine Änderungsmeldung (**Korrektur**).
+- Ladepunkte, die in einem vollständigen Gesamtstand **fehlen**, erhalten eine Zeile mit Status `nicht_gemeldet`
+  (Kategorie unbekannt) zur Abrufzeit. Damit enden ihr letzter Status und offene Ladevorgänge, statt für immer
+  weiterzulaufen. Taucht der Ladepunkt wieder auf, gilt seine Meldung ab dem Abruf, falls ihr Zeitstempel älter ist.
+- Gilt ab 4.12.2026 (Silver vorher ohne Gesamtstand-Kennzeichen; Neuaufbau nur aus den Tagesarchiven).
+- Feed-Qualität je Angebot in `dim_abo` (letzte 7 Tage): Gesamtstände je Tag, größter Abstand, Teil-Gesamtstände,
+  Korrekturen, nicht mehr gemeldete Ladepunkte, Pakete ohne `messageContainer`; Bewertung `ok` (höchstens 6,5 h
+  Abstand: 6 h Vorgabe plus 30 min Spielraum), `zu selten`, `keine`, `falsch gekennzeichnet`, `ohne messageContainer`.
+
+Stand 4.12.2026 (Rohpakete 0–16 Uhr UTC): Gesamtstand höchstens alle 6 h bei monta, lichtblick, virta, eround,
+vaylens, ewe; nur einmal täglich bei eco_movement, chargecloud, enbw, tesla, e_clearing_net, wirelane u. a.; alle
+1–5 min bei edri, evry, grid, qwello; keiner bei 13 kleinen Angeboten; gp_joule ohne `messageContainer`. Vollständige
+Gesamtstände zeigten z. B. 490 nicht mehr gemeldete Ladepunkte bei eround (115 davon zuletzt belegt), 451 bei
+eco_movement. Tesla meldet im täglichen Gesamtstand (08:00 UTC) rund drei Viertel der Ladepunkte als `unknown`.
+
 ---
 
 ## 5. Entscheidungen
@@ -475,6 +516,7 @@ liefern denselben Hinweis. Steht in `dim_ladepunkt` und allen fct_/agg_-Tabellen
 | 13 | Preisverlauf | ✅ `fct_preis`: Abschnitt je echter Preisänderung und realem Ladepunkt; `agg_preis_monat` daraus (4.7) |
 | 14 | Private Ladepunkte | ✅ `zugang_hinweis` aus dem Standortnamen, zum Filtern in jeder Tabelle (4.10) |
 | 15 | `usage_type` | ✅ nicht in 3_gold (nur `electricVehicle` oder leer); bleibt in 2_silver |
+| 16 | Gesamtstände | ✅ erkennen; fehlende Ladepunkte werden `nicht_gemeldet`, Feed-Qualität in `dim_abo` (4.11) |
 
 ---
 
@@ -505,7 +547,7 @@ je realem Ladepunkt ohne Dubletten.
 
 | Tabelle | Herkunft | Ablage | Inhalt |
 |---|---|---|---|
-| `dim_abo` | config.toml, Abrufprotokoll | `dim_abo.parquet` | Quelle, Abostart, Sammelanbieter ja/nein, dyn-Abo ja/nein |
+| `dim_abo` | config.toml, Abrufprotokoll, Silver `gesamtstaende` | `dim_abo.parquet` | Quelle, Abostart, Sammelanbieter ja/nein, dyn-Abo ja/nein, Feed-Qualität aus den Gesamtständen (4.11) |
 | `fct_abruf_luecke` | Abrufprotokoll (dyn-Abos) | `fct_abruf_luecke.parquet` | Quelle, von, bis, Dauer (nur > 60 min) |
 | `dim_ladepunkt` | **stat**; aktueller Status **dyn** (`status_quelle`: Angebot mit dyn-Abo, nicht ob Meldungen kommen) | `dim_ladepunkt.parquet` | ein Eintrag je realem Ladepunkt (`master_id` = EVSE-ID ohne `*`, sonst `quelle:point_id`): Stammdaten der Stammquelle, Betreiber mit `betreiber_id_herkunft` und `betreiber_name_quelle`, gemeldete `operator_id`/`operator_name`, Kreis, Bundesland, `geo_quelle`, Statusquelle (`status_quelle`, `status_point_id`), Anzahl/Liste der Quellen, `aktiv`, `erstmals`, `entfernt`, `zugang_hinweis` (4.10), aktueller Status (`status_aktuell`, `status_kategorie`, `status_seit`) |
 | `map_ladepunkt_zuordnung` | **stat** | `map_ladepunkt_zuordnung.parquet` | jede (quelle, point_id) → `master_id`, Betreiber, `ist_stammquelle`, `ist_statusquelle` (Betreiber mit dyn-Daten vor Sammelanbieter) |
@@ -557,6 +599,14 @@ Schlüssel: `quelle`
 | abostart | TIMESTAMPTZ | erster Abruf des dyn-Abos mit Daten (HTTP 200); bleibt erhalten, auch wenn das Abrufprotokoll rotiert wird; leer ohne dyn-Daten | Abrufprotokoll |
 | aggregator | BOOLEAN | Sammelanbieter (meldet Ladepunkte mehrerer Betreiber) | config.toml |
 | dyn_abo | BOOLEAN | aktives dyn-Abo in der Konfiguration | config.toml |
+| gesamtstand_je_tag | DOUBLE | vollständige Gesamtstände je Tag (letzte 7 Tage, frühestens ab 4.12.2026) | Silver `gesamtstaende` |
+| gesamtstand_max_abstand_h | DOUBLE | längste Zeit ohne vollständigen Gesamtstand (h) | Silver `gesamtstaende` |
+| gesamtstand_letzter | TIMESTAMPTZ | Abrufzeit des letzten vollständigen Gesamtstands | Silver `gesamtstaende` |
+| gesamtstand_teilweise | INTEGER | als Gesamtstand gekennzeichnete Teilmeldungen | Silver `gesamtstaende` |
+| gesamtstand_korrekturen | INTEGER | Statuswerte, die erst ein Gesamtstand geändert hat | Silver `gesamtstaende` |
+| gesamtstand_nicht_gemeldet | INTEGER | Ladepunkte, die in einem Gesamtstand fehlten | Silver `gesamtstaende` |
+| ohne_container | BOOLEAN | Pakete ohne `messageContainer` | Silver `gesamtstaende` |
+| gesamtstand_bewertung | VARCHAR | `ok`, `zu selten`, `keine`, `falsch gekennzeichnet`, `ohne messageContainer`; leer = kein dyn-Abo oder unter 6 h beobachtet (4.11) | Silver `gesamtstaende` |
 
 ### 6.2 `fct_abruf_luecke` – eine Zeile je Abruflücke über 60 Minuten
 Schlüssel: (`quelle`, `von`)

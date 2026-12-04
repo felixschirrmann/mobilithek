@@ -18,6 +18,7 @@ vars:
   bruecke_s: 120            # kürzere Unterbrechungen eines Ladevorgangs werden überbrückt
   min_s: 120                # plausible Dauer eines Ladevorgangs: von ...
   max_s: 86400              # ... bis (s)
+  gesamtstand_max_h: 6.5     # Gesamtstand spätestens alle 6 h (AFIR-Profil 2.2), 30 min Spielraum
   # setzt build_gold_dbt.py je Lauf (macros/lauf.sql):
   stand: ""                 # letzte Abrufzeit in Silver (UTC)
   iv_von: ""                # Tage für fct_status_intervall

@@ -10,6 +10,13 @@ STATUS_EVENTS = pa.schema(COMMON + [
     ("publication_time", TS), ("operator_bna", S), ("site_id", S), ("station_id", S), ("point_id", S),
     ("status", S), ("status_kategorie", S), ("operation_status", S), ("opening_status", S),
     ("last_updated", TS), ("current_power_kw", F), ("remaining_min", F), ("status_text", S),
+    ("aus_gesamtstand", B),
+])
+
+# je Paket, das als Gesamtstand gekennzeichnet ist oder keinen messageContainer hat (dyn)
+GESAMTSTAENDE = pa.schema(COMMON + [
+    ("publication_time", TS), ("container", B), ("protokoll", S), ("n_lp", I), ("n_bekannt", I),
+    ("vollstaendig", B), ("n_korrektur", I), ("n_nicht_gemeldet", I),
 ])
 
 PREISE = pa.schema(COMMON + [

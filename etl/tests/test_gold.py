@@ -19,7 +19,7 @@ import build_gold as bg  # noqa: E402
 DBT = "--dbt" in sys.argv
 REF = Path(__file__).resolve().parents[1] / "ref"
 RUNNER = Path(__file__).resolve().parents[1] / "transform" / "build_gold_dbt.py"
-from schemas import DIM_LADEPUNKT, DIM_STANDORT, DIM_STATION, PREISE, STATUS_EVENTS, table  # noqa: E402
+from schemas import DIM_LADEPUNKT, DIM_STANDORT, DIM_STATION, GESAMTSTAENDE, PREISE, STATUS_EVENTS, table  # noqa: E402
 
 
 def U(day, hh, mm=0, ss=0):
@@ -144,6 +144,16 @@ def make_fixture(root: Path):
     pq.write_table(table([pr("A", "pricePerKWh", 0.65, gueltig_ab=U(30, 5)),
                           pr("A", "pricePerMinute", 0.10, from_minute=240, gueltig_ab=U(30, 5))],
                          PREISE), silver / "preise" / "stat-20261130T050000.parquet")
+
+    # Gesamtstände (SCHEMA.md 4.11): op alle 5-6 h vollständig, agg nur teilweise, gap einmal vollständig
+    gs = lambda b, t, voll, k=0: {"sub": f"{b}_dyn", "betreiber": b, "fetched_utc": t, "source_file": "x",
+                                  "container": True, "protokoll": "snapshotPull", "n_lp": 10 if voll else 1,
+                                  "n_bekannt": 10, "vollstaendig": voll, "n_korrektur": k, "n_nicht_gemeldet": 0}
+    (silver / "gesamtstaende").mkdir()
+    pq.write_table(table([gs("op", U(29, 13), True), gs("op", U(29, 18), True, 2), gs("op", U(30, 0), True),
+                          gs("op", U(30, 5), True, 1), gs("agg", U(29, 15), False), gs("agg", U(30, 2), False),
+                          gs("gap", U(29, 14), True)], GESAMTSTAENDE),
+                   silver / "gesamtstaende" / "dyn-1.parquet")
 
     abrufe.mkdir()
     lines = ["ts_utc,name,http,bytes,ms,file,error"]
@@ -308,6 +318,15 @@ def run_all():
             assert (lv["C"]["blockier_preis"], lv["C"]["blockier_ab_min"], lv["C"]["blockier_bezug"]) == (0.10, 240, "Ladebeginn")
             assert p[("op", "HPC 300-349 kW")]["blockier_bezug"] == "ohne Laden"
             print("ok   Blockiergebühr aus Hinweistext")
+
+            # Feed-Qualität aus den Gesamtständen: Fenster ab 29.11. 13 Uhr bis Stand 30.11. 10 Uhr (21 h)
+            ab = {r["quelle"]: r for r in rows(gold, "dim_abo.parquet", order="quelle")}
+            o = ab["op"]
+            assert (o["gesamtstand_bewertung"], o["gesamtstand_max_abstand_h"], o["gesamtstand_je_tag"],
+                    o["gesamtstand_korrekturen"]) == ("ok", 6.0, 4.6, 3), o
+            assert ab["agg"]["gesamtstand_bewertung"] == "falsch gekennzeichnet" and ab["agg"]["gesamtstand_teilweise"] == 2
+            assert ab["gap"]["gesamtstand_bewertung"] == "zu selten" and ab["gap"]["gesamtstand_max_abstand_h"] == 20.0
+            print("ok   Gesamtstände in dim_abo")
 
             # Zugangshinweis aus dem Standortnamen, in Stammdaten und Ladepunkt-Tabellen
             zh = {r["point_id"]: r["zugang_hinweis"] for r in m}

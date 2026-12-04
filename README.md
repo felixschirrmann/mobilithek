@@ -46,6 +46,9 @@ Regeln und Tabellenaufbau stehen in [`db/SCHEMA.md`](db/SCHEMA.md), unter andere
 - **Preise:** zum Beginn des Ladevorgangs gültiger kWh- und Minutenpreis; Blockiergebühren getrennt, mit Beginn
   und Bezug (ab Ladebeginn, ab Ladeende oder je Minute ohne Laden) – auch, wenn der Anbieter sie nur im Hinweistext
   nennt, wie es das AFIR-DATEX-II-Profil der Mobilithek empfiehlt.
+- **Gesamtstände:** Die regelmäßigen Gesamtstände der dyn-Feeds (Snapshots) korrigieren verpasste Änderungen;
+  Ladepunkte, die darin fehlen, gelten ab dann als nicht gemeldet. `dim_abo` bewertet je Angebot, ob die
+  Gesamtstände so oft kommen, wie das Profil es verlangt (spätestens alle 6 Stunden).
 
 ## Ordner
 
