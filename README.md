@@ -43,7 +43,9 @@ Regeln und Tabellenaufbau stehen in [`db/SCHEMA.md`](db/SCHEMA.md), unter andere
   Betreiber – bereinigt aus den Stammdaten, Sonderfälle in `etl/ref/betreiber_korrektur.csv`.
 - **Ladepunkt-Kategorien:** Normalladepunkt (bis 22 kW), Schnellladepunkt (über 22 bis 149 kW),
   HPC 150–299 kW, HPC 300–349 kW, HPC ab 350 kW.
-- **Preise:** zum Beginn des Ladevorgangs gültiger kWh- und Minutenpreis; Blockiergebühren getrennt.
+- **Preise:** zum Beginn des Ladevorgangs gültiger kWh- und Minutenpreis; Blockiergebühren getrennt, mit Beginn
+  und Bezug (ab Ladebeginn, ab Ladeende oder je Minute ohne Laden) – auch, wenn der Anbieter sie nur im Hinweistext
+  nennt, wie es das AFIR-DATEX-II-Profil der Mobilithek empfiehlt.
 
 ## Ordner
 
