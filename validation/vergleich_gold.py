@@ -21,8 +21,11 @@ def quelle(d: Path, t: str) -> str | None:
 
 
 def main() -> int:
+    if len(sys.argv) < 3:
+        print(__doc__)
+        return 2
     alt, neu = Path(sys.argv[1]), Path(sys.argv[2])
-    tabellen = sys.argv[3:] or sorted({p.stem if p.is_file() else p.name for p in neu.iterdir()
+    tabellen = " ".join(sys.argv[3:]).split() or sorted({p.stem if p.is_file() else p.name for p in neu.iterdir()
                                        if not p.name.startswith(("_", ".")) and not p.name.endswith(".tmp")})
     c = duckdb.connect()
     c.execute("SET TimeZone = 'UTC'")
