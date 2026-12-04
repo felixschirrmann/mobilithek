@@ -23,6 +23,9 @@ BASE = Path(__file__).resolve().parents[1]
 GOLD = BASE / "db" / "3_gold"
 SILVER = BASE / "db" / "2_silver"
 ZIEL = BASE / "db" / "mobilithek.duckdb"
+# älteres Speicherformat (lesbar ab DuckDB 0.10), damit auch Werkzeuge mit älterem DuckDB die Datei öffnen
+# (SQLTools-Treiber: Random Fractals mit 0.10.2, Evidence mit 1.3)
+SPEICHERFORMAT = "v1.0.0"
 
 # frühere Namen (bis 30.11.2026) funktionieren weiter
 ALT = {"abos": "dim_abo", "abruf_luecken": "fct_abruf_luecke", "ladepunkt_master": "dim_ladepunkt",
@@ -55,6 +58,10 @@ def vorhandene_views() -> set[str] | None:
         return None
     try:
         with duckdb.connect(str(ZIEL), read_only=True) as con:
+            form = con.sql("SELECT tags['storage_version'] FROM duckdb_databases() "
+                           "WHERE database_name = current_database()").fetchall()[0][0] or ""
+            if not form.startswith(SPEICHERFORMAT):
+                return set()  # anderes Speicherformat -> neu anlegen
             return {r[0] for r in con.sql("SELECT view_name FROM duckdb_views() WHERE NOT internal").fetchall()}
     except duckdb.Error:  # z. B. gerade in DBeaver geöffnet
         return None
@@ -63,12 +70,16 @@ def vorhandene_views() -> set[str] | None:
 def anlegen(t: dict[str, str]) -> None:
     tmp = ZIEL.with_suffix(".duckdb.tmp")
     tmp.unlink(missing_ok=True)
-    with duckdb.connect(str(tmp)) as con:
+    with duckdb.connect() as con:
+        con.sql(f"ATTACH '{tmp.as_posix()}' AS ziel (STORAGE_VERSION '{SPEICHERFORMAT}')")
+        con.sql("USE ziel")
         for name, pfad in t.items():
             con.sql(f"CREATE VIEW {name} AS SELECT * FROM read_parquet('{pfad}', union_by_name = true)")
         for alt, neu in ALT.items():
             if neu in t:
                 con.sql(f"CREATE VIEW {alt} AS SELECT * FROM {neu}")
+        con.sql("USE memory")
+        con.sql("DETACH ziel")
     os.replace(tmp, ZIEL)  # schlägt fehl, solange ein Programm die Datei offen hat -> nächster Lauf
 
 
