@@ -356,8 +356,8 @@ AC/DC steht zusätzlich in `current_type`.
   Preis zum Stichtag (Monatsende bzw. Stand) um 12 Uhr Ortszeit.
 - dyn-Preis vor stat-Preis; gibt es zum Zeitpunkt noch keinen, gilt der erste bekannte.
 - Mehrere passende Zeilen (z. B. je Zahlungsmittel) → günstigste.
-- Getrennt ausgewiesen: `kwh_preis`, `minuten_preis` (ab Minute 0), `blockier_preis` + `blockier_ab_min`
-  (Minutenpreis > 0 erst ab Minute X), `grundpreis` (basePrice/flatRate), `tageszeitabhaengig`.
+- Getrennt ausgewiesen: `kwh_preis`, `minuten_preis` (ab Ladebeginn), `blockier_preis` + `blockier_ab_min` +
+  `blockier_bezug` (Blockiergebühr, siehe unten), `grundpreis` (basePrice/flatRate), `tageszeitabhaengig`.
 - Preisänderung = anderer Inhalt (Art, Betrag, ab Minute, Tageszeit). Ein verschobenes `valid_from` allein zählt
   nicht (chargecloud veröffentlicht täglich neu, ohne den Preis zu ändern).
 
@@ -367,15 +367,32 @@ AC/DC steht zusätzlich in `current_type`.
 - Werte wie oben (dyn vor stat, günstigste passende Zeile), Tageszeit 12 Uhr Ortszeit.
 - Geprüft wird an jedem Zeitpunkt, an dem sich der Preis ändern kann: neuer Preisstand (dyn oder stat), Beginn oder
   Ende der Gültigkeit einer Preiszeile (`valid_from`/`valid_to`). Ein neuer Abschnitt beginnt nur, wenn sich
-  kWh-, Minuten-, Blockier- oder Grundpreis, Blockier-Beginn oder `tageszeitabhaengig` ändern.
+  kWh-, Minuten-, Blockier- oder Grundpreis, Blockier-Beginn oder -Bezug oder `tageszeitabhaengig` ändern.
 - `ist_aenderung` = echte Preisänderung: nicht der erste Abschnitt und Herkunft (dyn/stat) wie davor. Der einmalige
   Wechsel von stat zu dyn beim ersten dyn-Preis beginnt einen Abschnitt, zählt aber nicht – die Werte weichen dort oft
-  nur in der Darstellung ab (vaylens: dyn meldet den Minutenpreis ohne „ab Minute 240“, stat mit).
+  nur in der Darstellung ab.
 - Vor dem ersten Abschnitt gilt der erste.
 - `agg_preis_monat` nimmt je Ladepunkt den Abschnitt, der zum Stichtag galt; `preisaenderungen` = Abschnitte mit
   `ist_aenderung`, die im Monat beginnen, je realem Ladepunkt einmal (bis 1.12.2026: je Angebotszeile, also mit
   Dubletten bei Sammelanbietern – rund doppelt so viele).
 - Beispiel echter Änderungen: edri setzt die Blockiergebühr im dyn-Feed abends auf 0 und morgens wieder auf 0,10 €.
+
+**Blockiergebühr** ✅ (4.12.2026). Das AFIR-Profil hat dafür kein eigenes Feld. Empfohlen ist ein zusätzlicher
+Minutenpreis mit Hinweistext, z. B. „Blockadegebühr ab 15 Minuten ohne Laden“ (Profil-Repo MobilithekDE, Issue #16).
+Die Anbieter machen es unterschiedlich, deshalb wertet `int_preis_zeile` auch `price_note` aus (Silver bleibt wie geliefert):
+
+| Fall | Beispiel (Hinweistext) | Auslegung |
+|---|---|---|
+| `from_minute` > 0 | – | Blockiergebühr ab Minute X nach Ladebeginn |
+| Minute nur im Text | vaylens dyn: „Der Minutenpreis wird erst nach 240 Minuten erhoben“ | Minute aus dem Text (`nach N min`, `ab N min`), sonst wie oben |
+| ab Ladeende | eulektro, inselwerke u. a.: „ab 120min nach Ladeende, nicht ab Ladebeginn“ | `blockier_bezug` = `Ladeende`, auch ab Minute 0 |
+| ohne Laden | lichtblick: „Parkgebühr je Minute, in der das Fahrzeug nicht lädt“ | `blockier_bezug` = `ohne Laden`, auch ab Minute 0 |
+
+Blockiergebühr = Minutenpreis > 0 mit Minute > 0 oder Bezug `Ladeende`/`ohne Laden`. `minuten_preis` ist nur noch
+ein Minutenpreis ab Ladebeginn ohne solchen Bezug. `blockier_bezug` gehört zum günstigsten Blockierpreis, in
+`agg_preis_monat` der häufigste Bezug der Gruppe. Wirkung beim Umstellen: vaylens rund 3.000 Ladepunkte vom
+Minutenpreis zur Blockiergebühr (vorher keine einzige, weil der dyn-Preis die Minute nur im Text nennt), lichtblick
+rund 500, inselwerke 26. Neue Formulierungen anderer Anbieter erkennt die Regel nicht automatisch.
 
 ### 4.8 Bundesland / Kreis ✅
 Aus den Koordinaten (Säule vor Standort) per Punkt-in-Polygon gegen die NUTS-3-Grenzen 2024 (Eurostat GISCO,
@@ -450,7 +467,7 @@ liefern denselben Hinweis. Steht in `dim_ladepunkt` und allen fct_/agg_-Tabellen
 | 5 | Erste Meldung / Abostart | ✅ Statuszeiten ab Abostart; Ladevorgänge mit echtem Beginn + Kennzeichen (4.4, 4.5) |
 | 6 | Offener Vorgang | ✅ wird gespeichert (`laeuft`, `ende` leer), aber nicht gezählt |
 | 7 | Bundesland | ✅ aus Koordinaten (4.8) |
-| 8 | Preise | ✅ Preis zum Beginn, Blockiergebühr getrennt (4.7) |
+| 8 | Preise | ✅ Preis zum Beginn, Blockiergebühr getrennt, auch aus dem Hinweistext (4.7) |
 | 9 | Wo rechnen | ✅ auf der VM im Parser-Dienst; je Lauf die letzten 3 Tage, ältere bleiben stehen |
 | 10 | Ladepunkt-Kategorien | ✅ fünf Leistungsklassen in jeder Tabelle (4.6) |
 | 11 | Betreiber | ✅ `quelle` (Mobilithek-Angebot) getrennt von `betreiber_id`/`betreiber_name` (tatsächlicher Betreiber), in jeder Tabelle; Tabelle `dim_betreiber` als Nachschlagewerk (4.9) |
@@ -495,11 +512,11 @@ je realem Ladepunkt ohne Dubletten.
 | `dim_betreiber` | **stat** | `dim_betreiber.parquet` | je `betreiber_name`: Herkunft des Namens, Ladepunkte (aktiv/gesamt), Betreiber-IDs, Quellen, Anzahl gemeldeter Namensvarianten und die 5 häufigsten |
 | `fct_status_intervall` | **dyn** (`status_events`), Merkmale aus stat | `fct_status_intervall/datum=…/` | je Ladepunkt und Tag: Status, Kategorie, `seit` (echte Meldung), `von`/`bis` (an Mitternacht und Abostart geschnitten), `dauer_s`, `luecke_s`, `offen`, `letztes` |
 | `fct_ladevorgang` | **dyn**, Merkmale aus stat, Preise dyn vor stat | `fct_ladevorgang/datum=…/` | Beginn, Ende, `dauer_min`, `laeuft`, `beginn_vor_abostart`, `charging_s`/`occupied_s`, `n_ueberbrueckt`, `plausibel`, `grund`, Preise zum Beginn (4.7); Datum = Tag des Beginns (frühestens Abostart) |
-| `fct_preis` | **dyn + stat** (Silver `preise`, dyn vor stat) | `fct_preis.parquet` | je realem Ladepunkt ein Abschnitt je echter Preisänderung: `nr`, `gueltig_von`/`gueltig_bis`, `ist_aenderung`, Preisquelle (`quelle`, `point_id`, `preis_quelle` dyn/stat), kWh-, Minuten-, Blockier- und Grundpreis, `blockier_ab_min`, `tageszeitabhaengig` (12 Uhr), Betreiber, Kategorie, `zugang_hinweis` (4.7) |
+| `fct_preis` | **dyn + stat** (Silver `preise`, dyn vor stat) | `fct_preis.parquet` | je realem Ladepunkt ein Abschnitt je echter Preisänderung: `nr`, `gueltig_von`/`gueltig_bis`, `ist_aenderung`, Preisquelle (`quelle`, `point_id`, `preis_quelle` dyn/stat), kWh-, Minuten-, Blockier- und Grundpreis, `blockier_ab_min`, `blockier_bezug`, `tageszeitabhaengig` (12 Uhr), Betreiber, Kategorie, `zugang_hinweis` (4.7) |
 | `agg_tag_ladepunkt` | **dyn**, Merkmale aus stat | `agg_tag_ladepunkt/datum=…/` | Anzahl (un)plausible Ladevorgänge, mittlere/mediane Dauer, Ladezeit h, `auslastung_pct` (belegt / (frei + belegt)), `ladend_pct`, Ausfall- und unbekannt-Stunden, `abdeckung_pct`, Sekunden je Kategorie, `tag_abgeschlossen` |
 | `agg_monat_ladepunkt` | **dyn**, Merkmale aus stat | `agg_monat_ladepunkt/monat=…/` | wie Tag, je Monat summiert; Dauer-Mittel/Median aus den Ladevorgängen des Monats |
 | `agg_bestand_monat` | **stat** | `agg_bestand_monat.parquet` | je Monat (Stichtag Monatsende bzw. Stand), Quelle, Betreiber (ID + Name), Bundesland, Kategorie: Ladepunkte, AC, DC, Leistung kW, Typ 2 / CCS / CHAdeMO / Schuko, Zu- und Abgänge (erster Monat einer Quelle = Ausgangsbestand, ohne Zugänge), je `zugang_hinweis` |
-| `agg_preis_monat` | **dyn + stat** (aus `fct_preis`) | `agg_preis_monat.parquet` | je Monat, Quelle, Betreiber (ID + Name), Kategorie: Ladepunkte, mit Preis, kWh-Preis Median/Min/Max, Anteil und Median Minutenpreis, Anteil/Median/ab-Minute Blockiergebühr, Grundpreis, Anteil tageszeitabhängig, Preisänderungen, Änderung kWh-Median zum Vormonat; aus `fct_preis`, je `zugang_hinweis`, Preisänderungen je realem Ladepunkt (4.7) |
+| `agg_preis_monat` | **dyn + stat** (aus `fct_preis`) | `agg_preis_monat.parquet` | je Monat, Quelle, Betreiber (ID + Name), Kategorie: Ladepunkte, mit Preis, kWh-Preis Median/Min/Max, Anteil und Median Minutenpreis, Anteil/Median/ab-Minute/Bezug Blockiergebühr, Grundpreis, Anteil tageszeitabhängig, Preisänderungen, Änderung kWh-Median zum Vormonat; aus `fct_preis`, je `zugang_hinweis`, Preisänderungen je realem Ladepunkt (4.7) |
 
 Zwischenstände (nicht im Abgleich zum Laptop): `db/_dbt/` – Arbeits-DB `gold.duckdb` (alle Modelle, auch die
 tagesweisen Tabellen über alle Tage), Dateiindex `status_dateien.parquet`, `dbt_target/` (Manifest, Logs).
@@ -655,7 +672,8 @@ in 4.4 und 4.5; Preise zum Beginn nach 4.7.
 | preis_quelle | VARCHAR | Herkunft der Preise: `dyn` oder `stat`; leer ohne bekannten Preis | dyn / stat |
 | kwh_preis | DOUBLE | Preis je kWh zum Beginn, wie gemeldet | dyn / stat |
 | minuten_preis | DOUBLE | Preis je Minute ab Minute 0 | dyn / stat |
-| blockier_preis, blockier_ab_min | DOUBLE, INTEGER | Minutenpreis über 0, der erst ab Minute X gilt (Blockiergebühr), und X | dyn / stat |
+| blockier_preis, blockier_ab_min | DOUBLE, INTEGER | Blockiergebühr (4.7) und die Minute X, ab der sie gilt | dyn / stat |
+| blockier_bezug | VARCHAR | wovon aus X zählt: `Ladebeginn`, `Ladeende`, `ohne Laden` (4.7); leer = keine Blockiergebühr | dyn / stat |
 | grundpreis | DOUBLE | Grundpreis bzw. Pauschale je Ladevorgang | dyn / stat |
 | tageszeitabhaengig | BOOLEAN | Preis hängt von der Uhrzeit ab; die Werte gelten zur Uhrzeit des Beginns | dyn / stat |
 
@@ -671,7 +689,7 @@ Schlüssel: (`master_id`, `nr`). Regeln in 4.7.
 | ist_aenderung | BOOLEAN | echte Preisänderung (`nr` > 1, gleiche Herkunft wie davor); der einmalige Wechsel von stat zu dyn zählt nicht | abgeleitet |
 | quelle, point_id | VARCHAR | Preisquelle: die Stammquelle, wenn sie Preise liefert, sonst die Statusquelle | dyn / stat |
 | preis_quelle | VARCHAR | `dyn` oder `stat` | dyn / stat |
-| kwh_preis, minuten_preis, blockier_preis, blockier_ab_min, grundpreis | DOUBLE, INTEGER | wie in 6.7, Werte um 12 Uhr Ortszeit | dyn / stat |
+| kwh_preis, minuten_preis, blockier_preis, blockier_ab_min, blockier_bezug, grundpreis | DOUBLE, INTEGER, VARCHAR | wie in 6.7, Werte um 12 Uhr Ortszeit | dyn / stat |
 | tageszeitabhaengig | BOOLEAN | es gibt Preiszeilen mit Tageszeitfenster | dyn / stat |
 
 ### 6.9 `agg_tag_ladepunkt` (dyn) – eine Zeile je Angebotszeile und Tag
@@ -740,6 +758,7 @@ Schlüssel: alle Spalten bis `zugang_hinweis`. Preis je realem Ladepunkt zum Sti
 | kwh_median, kwh_min, kwh_max | DOUBLE | kWh-Preis über die Ladepunkte mit Preis | dyn / stat |
 | minutenpreis_anteil_pct, minutenpreis_median | DOUBLE | Anteil (%) mit Minutenpreis ab Minute 0 und dessen Median | dyn / stat |
 | blockier_anteil_pct, blockier_median, blockier_ab_min_median | DOUBLE | Anteil (%) mit Blockiergebühr, ihr Median und der Median der Minute, ab der sie gilt | dyn / stat |
+| blockier_bezug | VARCHAR | häufigster Bezug der Blockiergebühr in der Gruppe (4.7) | dyn / stat |
 | grundpreis_median | DOUBLE | Median des Grundpreises (nur Ladepunkte mit Grundpreis über 0) | dyn / stat |
 | tageszeit_anteil_pct | DOUBLE | Anteil (%) mit tageszeitabhängigem Preis | dyn / stat |
 | preisaenderungen | INTEGER | echte Preisänderungen (`fct_preis.ist_aenderung`) mit Beginn im Monat | abgeleitet |

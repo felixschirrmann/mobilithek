@@ -1,7 +1,7 @@
 -- Preise je Monat, Quelle, Betreiber, Kategorie und Zugangshinweis aus fct_preis: Preis je realem Ladepunkt zum
 -- Stichtag (Abschnitt, der zum Stichtag galt; davor der erste), Preisänderungen = Abschnitte, die im Monat beginnen
 WITH p AS (SELECT b.monat, ma.betreiber, ma.betreiber_id, ma.betreiber_name, ma.ladepunkt_kategorie, ma.zugang_hinweis,
-                  f.kwh_preis, f.minuten_preis, f.blockier_preis, f.blockier_ab_min, f.grundpreis,
+                  f.kwh_preis, f.minuten_preis, f.blockier_preis, f.blockier_ab_min, f.blockier_bezug, f.grundpreis,
                   f.tageszeitabhaengig AS tageszeit, f.master_id IS NOT NULL AS hat_preis, b.master_id
            FROM {{ ref('int_bestand') }} b JOIN {{ ref('int_master') }} ma USING (master_id)
            JOIN {{ ref('int_monate') }} m USING (monat)
@@ -20,6 +20,7 @@ WITH p AS (SELECT b.monat, ma.betreiber, ma.betreiber_id, ma.betreiber_name, ma.
                   round(100.0 * count(blockier_preis) / nullif(count(*) FILTER (WHERE hat_preis), 0), 1)
                       AS blockier_anteil_pct,
                   median(blockier_preis) AS blockier_median, median(blockier_ab_min) AS blockier_ab_min_median,
+                  mode(blockier_bezug) AS blockier_bezug,
                   median(grundpreis) FILTER (WHERE grundpreis > 0) AS grundpreis_median,
                   round(100.0 * count(*) FILTER (WHERE tageszeit) / nullif(count(*) FILTER (WHERE hat_preis), 0), 1)
                       AS tageszeit_anteil_pct,

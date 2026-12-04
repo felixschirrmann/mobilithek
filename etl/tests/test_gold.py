@@ -130,6 +130,12 @@ def make_fixture(root: Path):
         pr("A", "pricePerKWh", 0.59), pr("A", "pricePerMinute", 0.10, from_minute=240),
         pr("B", "pricePerKWh", 0.40, time_from="09:00:00+01:00", time_to="22:00:00+01:00"),
         pr("B", "pricePerKWh", 0.30, time_from="22:00:00+01:00", time_to="09:00:00+01:00"),
+        # Blockiergebühr nur im Hinweistext (SCHEMA.md 4.7): C Minute aus dem Text, D ab Ladeende, E ohne Laden
+        pr("C", "pricePerMinute", 0.10, price_note="Der Minutenpreis wird erst nach 240 Minuten erhoben"),
+        pr("D", "pricePerMinute", 0.05, from_minute=0, price_note="Blockiergebühr 0,05€/min (max 12€). Gilt erst nach "
+           "Ende des Ladevorgangs: ab 0min nach Ladeende, nicht ab Ladebeginn."),
+        pr("E", "pricePerMinute", 0.02),
+        pr("E", "pricePerMinute", 0.08, price_note="Parkgebühr je Minute, in der das Fahrzeug nicht lädt."),
     ], PREISE), silver / "preise" / "stat-20261129T030000.parquet")
     # A: gleicher Preis neu veröffentlicht (nur valid_from verschoben) -> keine Änderung; 5 Uhr: echte Änderung
     pq.write_table(table([pr("A", "pricePerKWh", 0.59, gueltig_ab=U(30, 3), valid_from=U(30, 3)),
@@ -291,6 +297,17 @@ def run_all():
             assert len(fb) == 1 and fb[0]["kwh_preis"] == 0.40 and fb[0]["tageszeitabhaengig"]
             assert next(r for r in fp if r["master_id"] == "DEOPRE1")["quelle"] == "op"
             print("ok   fct_preis: Abschnitte nur bei echter Änderung")
+
+            # Blockiergebühr aus dem Hinweistext: Minute, Bezug Ladeende / ohne Laden
+            bz = {r["master_id"]: (r["minuten_preis"], r["blockier_preis"], r["blockier_ab_min"], r["blockier_bezug"])
+                  for r in fp}
+            assert bz["DEOPRE1"] == (None, 0.10, 240, "Ladebeginn"), bz
+            assert bz["DEOPRE3"] == (None, 0.10, 240, "Ladebeginn"), bz
+            assert bz["DEOPRE4"] == (None, 0.05, 0, "Ladeende"), bz
+            assert bz["DEOPRE5"] == (0.02, 0.08, 0, "ohne Laden"), bz
+            assert (lv["C"]["blockier_preis"], lv["C"]["blockier_ab_min"], lv["C"]["blockier_bezug"]) == (0.10, 240, "Ladebeginn")
+            assert p[("op", "HPC 300-349 kW")]["blockier_bezug"] == "ohne Laden"
+            print("ok   Blockiergebühr aus Hinweistext")
 
             # Zugangshinweis aus dem Standortnamen, in Stammdaten und Ladepunkt-Tabellen
             zh = {r["point_id"]: r["zugang_hinweis"] for r in m}

@@ -47,7 +47,7 @@ SELECT lv.datum, z.master_id, coalesce(z.ist_statusquelle, false) AS ist_statusq
        coalesce(k.ladepunkt_kategorie, 'unbekannt') AS ladepunkt_kategorie, k.current_type, k.zugang_hinweis,
        lv.betreiber AS quelle, lv.point_id, k.betreiber_id, k.betreiber_name,
        lv.* EXCLUDE (datum, betreiber, point_id), lv.grund IS NULL AS plausibel,
-       p.preis_quelle, p.kwh_preis, p.minuten_preis, p.blockier_preis, p.blockier_ab_min, p.grundpreis,
+       p.preis_quelle, p.kwh_preis, p.minuten_preis, p.blockier_preis, p.blockier_ab_min, p.blockier_bezug, p.grundpreis,
        p.tageszeitabhaengig
 FROM lv JOIN pz_in i ON i.betreiber = lv.betreiber AND i.point_id = lv.point_id AND i.t = lv.beginn
 LEFT JOIN pz_out p USING (id)

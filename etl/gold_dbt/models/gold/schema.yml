@@ -210,6 +210,12 @@ models:
         data_tests: [not_null]
       - name: preis_quelle
         description: Herkunft der Preise (dyn oder stat); leer ohne bekannten Preis.
+      - name: blockier_bezug
+        description: Wovon aus blockier_ab_min zählt (Ladebeginn, Ladeende, ohne Laden); wie fct_preis.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Ladebeginn', 'Ladeende', 'ohne Laden']
 
   - name: agg_tag_ladepunkt
     description: >
@@ -314,9 +320,21 @@ models:
       - name: kwh_preis
         description: Preis je kWh (ab Minute 0).
       - name: minuten_preis
-        description: Preis je Minute ab Minute 0.
+        description: Preis je Minute ab Ladebeginn (ab Minute 0, ohne Bezug auf Ladeende oder Minuten ohne Laden).
       - name: blockier_preis
-        description: Minutenpreis über 0, der erst ab blockier_ab_min gilt (Blockiergebühr).
+        description: >
+          Blockiergebühr: Minutenpreis über 0, der erst ab blockier_ab_min gilt oder sich auf das Ladeende bzw.
+          Minuten ohne Laden bezieht. Minute und Bezug auch aus dem Hinweistext des Feeds (SCHEMA.md 4.7).
+      - name: blockier_ab_min
+        description: Ab dieser Minute gilt die Blockiergebühr, gezählt ab blockier_bezug.
+      - name: blockier_bezug
+        description: >
+          Wovon aus blockier_ab_min zählt: Ladebeginn, Ladeende (Hinweistext "nach Ladeende") oder
+          ohne Laden (Hinweistext "Minute, in der das Fahrzeug nicht lädt"); leer = keine Blockiergebühr.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Ladebeginn', 'Ladeende', 'ohne Laden']
       - name: grundpreis
         description: Grundpreis bzw. Pauschale je Ladevorgang.
       - name: tageszeitabhaengig
@@ -346,6 +364,8 @@ models:
         description: Echte Preisänderungen (fct_preis.ist_aenderung) mit Beginn im Monat.
       - name: kwh_median_aenderung
         description: Änderung des kWh-Medians gegenüber dem Vormonat derselben Gruppe.
+      - name: blockier_bezug
+        description: Häufigster Bezug der Blockiergebühr in der Gruppe (Ladebeginn, Ladeende, ohne Laden).
       - name: zugang_hinweis
         description: >
           Hinweis auf eingeschränkten Zugang aus dem Standortnamen ('privat / Mitarbeiter' oder

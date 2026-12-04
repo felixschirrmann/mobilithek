@@ -3,11 +3,10 @@
 -- Preise wie in fct_ladevorgang (macros/preise_zu.sql: dyn vor stat, günstigste passende Zeile), Tageszeit 12 Uhr.
 -- Geprüft wird an jedem Zeitpunkt, an dem sich der Preis ändern kann: neuer Preisstand (dyn oder stat) sowie
 -- Beginn und Ende der Gültigkeit einzelner Preiszeilen (valid_from/valid_to). Ein neuer Abschnitt beginnt nur, wenn sich
--- kWh-, Minuten-, Blockier- oder Grundpreis, Blockier-Beginn oder die Tageszeitabhängigkeit ändern;
+-- kWh-, Minuten-, Blockier- oder Grundpreis, Blockier-Beginn/-Bezug oder die Tageszeitabhängigkeit ändern;
 -- neu veröffentlichte Stände mit gleichem Preis zählen nicht. Vor dem ersten Abschnitt gilt der erste.
 -- ist_aenderung: nur Abschnitte, deren Preis aus derselben Herkunft (dyn/stat) kommt wie davor. Der einmalige Wechsel
--- von stat zu dyn (erster dyn-Preis) ist keine Tarifänderung, obwohl die Werte oft abweichen (z. B. vaylens:
--- dyn ohne "ab Minute 240", stat mit).
+-- von stat zu dyn (erster dyn-Preis) ist keine Tarifänderung, obwohl die Werte oft in der Darstellung abweichen.
 WITH stand AS (SELECT * FROM {{ ref('int_preis_stand') }}),
      q0 AS (SELECT master_id, betreiber, point_id, 1 AS rang FROM {{ ref('int_master') }}
             UNION ALL
@@ -29,7 +28,7 @@ WITH stand AS (SELECT * FROM {{ ref('int_preis_stand') }}),
         SELECT row_number() OVER () AS id, master_id, betreiber, point_id, t, TIME '12:00' AS t_tag FROM t),
      pf_out AS ({{ preise_zu('(SELECT id, betreiber, point_id, t, t_tag FROM pf_in)') }}),
      w AS (SELECT i.master_id, i.betreiber, i.point_id, i.t, p.* EXCLUDE (id),
-                  {'k': p.kwh_preis, 'm': p.minuten_preis, 'b': p.blockier_preis, 'ba': p.blockier_ab_min,
+                  {'k': p.kwh_preis, 'm': p.minuten_preis, 'b': p.blockier_preis, 'ba': p.blockier_ab_min, 'bb': p.blockier_bezug,
                    'g': p.grundpreis, 'tz': p.tageszeitabhaengig} AS preis
            FROM pf_in i JOIN pf_out p USING (id)),
      a AS (SELECT * FROM w
@@ -42,5 +41,5 @@ SELECT n.master_id, n.nr, n.t AS gueltig_von, n.gueltig_bis,
        n.nr > 1 AND n.preis_quelle = n.preis_quelle_vorher AS ist_aenderung,
        n.betreiber AS quelle, n.point_id, n.preis_quelle,
        ma.betreiber_id, ma.betreiber_name, ma.ladepunkt_kategorie, ma.current_type, ma.zugang_hinweis,
-       n.kwh_preis, n.minuten_preis, n.blockier_preis, n.blockier_ab_min, n.grundpreis, n.tageszeitabhaengig
+       n.kwh_preis, n.minuten_preis, n.blockier_preis, n.blockier_ab_min, n.blockier_bezug, n.grundpreis, n.tageszeitabhaengig
 FROM n JOIN {{ ref('int_master') }} ma USING (master_id)
