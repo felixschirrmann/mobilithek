@@ -276,8 +276,8 @@ Weitere Angleichungen sind nicht formatkonform: `DE*WAG*EE1069` (Nummer `E1069`)
 
 | Rolle | Reihenfolge | wofür |
 |---|---|---|
-| Stammquelle | aktiv vor entfernt → Betreiber vor Sammelanbieter → mit dyn-Abo vor ohne → alphabetisch | Stammdaten in `dim_ladepunkt` (Leistung, Ort, Betreiber), Preise |
-| Statusquelle | nur Angebote mit dyn-Abo: aktiv vor entfernt → Betreiber vor Sammelanbieter → alphabetisch | Status, Ladevorgänge, Auslastung; Auswertung ohne Dubletten mit `WHERE ist_statusquelle` |
+| Stammquelle | gemeldet vor entfernt → Betreiber vor Sammelanbieter → mit dyn-Abo vor ohne → alphabetisch | Stammdaten in `dim_ladepunkt` (Leistung, Ort, Betreiber), Preise |
+| Statusquelle | nur Angebote mit dyn-Abo: gemeldet vor entfernt → Betreiber vor Sammelanbieter → alphabetisch | Status, Ladevorgänge, Auslastung; Auswertung ohne Dubletten mit `WHERE ist_statusquelle` |
 
 Die Tabellen `fct_` und `agg_` enthalten weiter alle Angebotszeilen (auch die doppelten Statusmeldungen der
 Sammelanbieter); erst `ist_statusquelle` filtert auf einen Datensatz je realem Ladepunkt.
@@ -549,9 +549,9 @@ je realem Ladepunkt ohne Dubletten.
 |---|---|---|---|
 | `dim_abo` | config.toml, Abrufprotokoll, Silver `gesamtstaende` | `dim_abo.parquet` | Quelle, Abostart, Sammelanbieter ja/nein, dyn-Abo ja/nein, Feed-Qualität aus den Gesamtständen (4.11) |
 | `fct_abruf_luecke` | Abrufprotokoll (dyn-Abos) | `fct_abruf_luecke.parquet` | Quelle, von, bis, Dauer (nur > 60 min) |
-| `dim_ladepunkt` | **stat**; aktueller Status **dyn** (`status_quelle`: Angebot mit dyn-Abo, nicht ob Meldungen kommen) | `dim_ladepunkt.parquet` | ein Eintrag je realem Ladepunkt (`master_id` = EVSE-ID ohne `*`, sonst `quelle:point_id`): Stammdaten der Stammquelle, Betreiber mit `betreiber_id_herkunft` und `betreiber_name_quelle`, gemeldete `operator_id`/`operator_name`, Kreis, Bundesland, `geo_quelle`, Statusquelle (`status_quelle`, `status_point_id`), Anzahl/Liste der Quellen, `aktiv`, `erstmals`, `entfernt`, `zugang_hinweis` (4.10), aktueller Status (`status_aktuell`, `status_kategorie`, `status_seit`) |
+| `dim_ladepunkt` | **stat**; aktueller Status **dyn** (`status_quelle`: Angebot mit dyn-Abo, nicht ob Meldungen kommen) | `dim_ladepunkt.parquet` | ein Eintrag je realem Ladepunkt (`master_id` = EVSE-ID ohne `*`, sonst `quelle:point_id`): Stammdaten der Stammquelle, Betreiber mit `betreiber_id_herkunft` und `betreiber_name_quelle`, gemeldete `operator_id`/`operator_name`, Kreis, Bundesland, `geo_quelle`, Statusquelle (`status_quelle`, `status_point_id`), Anzahl/Liste der Quellen, `gemeldet`, `erstmals`, `entfernt`, `zugang_hinweis` (4.10), aktueller Status (`status_aktuell`, `status_kategorie`, `status_seit`) |
 | `map_ladepunkt_zuordnung` | **stat** | `map_ladepunkt_zuordnung.parquet` | jede (quelle, point_id) → `master_id`, Betreiber, `ist_stammquelle`, `ist_statusquelle` (Betreiber mit dyn-Daten vor Sammelanbieter) |
-| `dim_betreiber` | **stat** | `dim_betreiber.parquet` | je `betreiber_name`: Herkunft des Namens, Ladepunkte (aktiv/gesamt), Betreiber-IDs, Quellen, Anzahl gemeldeter Namensvarianten und die 5 häufigsten |
+| `dim_betreiber` | **stat** | `dim_betreiber.parquet` | je `betreiber_name`: Herkunft des Namens, Ladepunkte (gemeldet/gesamt), Betreiber-IDs, Quellen, Anzahl gemeldeter Namensvarianten und die 5 häufigsten |
 | `fct_status_intervall` | **dyn** (`status_events`), Merkmale aus stat | `fct_status_intervall/datum=…/` | je Ladepunkt und Tag: Status, Kategorie, `seit` (echte Meldung), `von`/`bis` (an Mitternacht und Abostart geschnitten), `dauer_s`, `luecke_s`, `offen`, `letztes` |
 | `fct_ladevorgang` | **dyn**, Merkmale aus stat, Preise dyn vor stat | `fct_ladevorgang/datum=…/` | Beginn, Ende, `dauer_min`, `laeuft`, `beginn_vor_abostart`, `charging_s`/`occupied_s`, `n_ueberbrueckt`, `plausibel`, `grund`, Preise zum Beginn (4.7); Datum = Tag des Beginns (frühestens Abostart) |
 | `fct_preis` | **dyn + stat** (Silver `preise`, dyn vor stat) | `fct_preis.parquet` | je realem Ladepunkt ein Abschnitt je echter Preisänderung: `nr`, `gueltig_von`/`gueltig_bis`, `ist_aenderung`, Preisquelle (`quelle`, `point_id`, `preis_quelle` dyn/stat), kWh-, Minuten-, Blockier- und Grundpreis, `blockier_ab_min`, `blockier_bezug`, `tageszeitabhaengig` (12 Uhr), Betreiber, Kategorie, `zugang_hinweis` (4.7) |
@@ -619,18 +619,18 @@ Schlüssel: (`quelle`, `von`)
 | dauer_min | DOUBLE | Länge der Lücke in Minuten | abgeleitet |
 
 ### 6.3 `dim_ladepunkt` (stat, aktueller Status dyn) – eine Zeile je realem Ladepunkt
-Schlüssel: `master_id`. Stammdaten stammen aus der Stammquelle (aktiv vor entfernt, Betreiber vor Sammelanbieter).
+Schlüssel: `master_id`. Stammdaten stammen aus der Stammquelle (gemeldet vor entfernt, Betreiber vor Sammelanbieter).
 Der aktuelle Status (`status_…`) stammt aus dem offenen Abschnitt in `fct_status_intervall` desselben Laufs; `dim_ladepunkt`
-wird deshalb als letztes Modell gebaut. Nur Ladepunkte in Betrieb: `WHERE aktiv AND status_kategorie IN ('frei', 'belegt')`.
+wird deshalb als letztes Modell gebaut. Nur Ladepunkte in Betrieb: `WHERE gemeldet AND status_kategorie IN ('frei', 'belegt')`.
 
 | Spalte | Typ | Bedeutung | Herkunft |
 |---|---|---|---|
 | master_id | VARCHAR | realer Ladepunkt (siehe gemeinsame Spalten) | abgeleitet |
 | evse_id | VARCHAR | EVSE-ID wie gemeldet; leer, wenn die Quelle keine liefert (dann steht sie oft in `point_id`) | stat |
 | quelle, point_id, station_id, site_id | VARCHAR | Stammquelle und ihre IDs für Ladepunkt, Säule und Standort | stat |
-| aktiv | BOOLEAN | in der letzten Stammdaten-Lieferung mindestens einer Quelle enthalten | stat |
+| gemeldet | BOOLEAN | in der letzten Stammdaten-Lieferung mindestens einer Quelle enthalten | stat |
 | erstmals | TIMESTAMPTZ | erste Lieferung durch irgendeine Quelle | stat |
-| entfernt | TIMESTAMPTZ | ab hier in keiner Quelle mehr geliefert; nur bei `aktiv = false` | stat |
+| entfernt | TIMESTAMPTZ | ab hier in keiner Quelle mehr geliefert; nur bei `gemeldet = false` | stat |
 | current_type, max_power_kw | VARCHAR, DOUBLE | Stromart und höchste Ladeleistung in kW | stat |
 | ladepunkt_kategorie | VARCHAR | Leistungsklasse (4.6) | abgeleitet |
 | connectors | VARCHAR | Steckertypen, kommagetrennt (`iec62196T2`, `iec62196T2COMBO`, `chademo`, `domesticF` …) | stat |
@@ -663,7 +663,7 @@ Schlüssel: (`quelle`, `point_id`). Auch entfernte Ladepunkte.
 | evse_id | VARCHAR | EVSE-ID wie gemeldet | stat |
 | ladepunkt_kategorie | VARCHAR | Leistungsklasse dieser Angebotszeile | abgeleitet |
 | aggregator | BOOLEAN | Angebot ist ein Sammelanbieter | config.toml |
-| aktiv | BOOLEAN | in der letzten Lieferung dieses Angebots enthalten | stat |
+| gemeldet | BOOLEAN | in der letzten Lieferung dieses Angebots enthalten | stat |
 | hat_dyn | BOOLEAN | Angebot hat ein dyn-Abo mit Abostart | Abo |
 | ist_stammquelle | BOOLEAN | liefert die Stammdaten des realen Ladepunkts (genau eine je `master_id`) | abgeleitet |
 | ist_statusquelle | BOOLEAN | liefert die Statusdaten (höchstens eine je `master_id`; Betreiber vor Sammelanbieter) | abgeleitet |
@@ -676,7 +676,7 @@ Schlüssel: `betreiber_name`
 |---|---|---|---|
 | betreiber_name | VARCHAR | bereinigter Betreibername | stat |
 | betreiber_name_quelle | VARCHAR | wie der Name entstand (kommagetrennt, wenn mehrere Wege) | abgeleitet |
-| ladepunkte_aktiv, ladepunkte | BIGINT | reale Ladepunkte des Betreibers, aktiv bzw. insgesamt | abgeleitet |
+| ladepunkte_gemeldet, ladepunkte | BIGINT | reale Ladepunkte des Betreibers, gemeldet bzw. insgesamt | abgeleitet |
 | betreiber_ids | VARCHAR | vorkommende Betreiberkennungen, kommagetrennt | stat |
 | quellen | VARCHAR | Stammquellen (Angebote), kommagetrennt | stat |
 | namen_varianten | BIGINT | Anzahl gemeldeter Schreibweisen (aktive Ladepunkte der Stammquelle) | stat |

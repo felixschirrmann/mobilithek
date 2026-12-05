@@ -207,7 +207,7 @@ class Gold:
                    nullif(upper(regexp_replace(v.evse_id, '[^A-Za-z0-9]', '', 'g')), '') evse_key,
                    v.current_type, v.max_power_kw, ladepunkt_kategorie(v.max_power_kw) ladepunkt_kategorie,
                    v.connectors, v.number_of_connectors, v.usage_type,
-                   v.gueltig_bis IS NULL aktiv, v.erstmals, v.gueltig_bis entfernt,
+                   v.gueltig_bis IS NULL gemeldet, v.erstmals, v.gueltig_bis entfernt,
                    coalesce(st.operator_id, sd.operator_id) operator_id, coalesce(st.operator_name, sd.operator_name) operator_name,
                    sd.site_name, coalesce(st.street, sd.street) street, coalesce(st.postcode, sd.postcode) postcode,
                    coalesce(st.city, sd.city) city, coalesce(st.lat, sd.lat) lat, coalesce(st.lon, sd.lon) lon,
@@ -217,24 +217,24 @@ class Gold:
             LEFT JOIN abos a ON a.betreiber = v.betreiber""")
         self.geo()
         self.betreiber_namen()
-        # Stammquelle: aktiv vor entfernt, Betreiber vor Sammelanbieter, mit dyn-Daten vor ohne
+        # Stammquelle: gemeldet vor entfernt, Betreiber vor Sammelanbieter, mit dyn-Daten vor ohne
         # Statusquelle: unter denen mit dyn-Daten ebenso
         self.q("""CREATE OR REPLACE TEMP TABLE zuordnung AS
             WITH m AS (SELECT *, coalesce(evse_key, betreiber || ':' || point_id) master_id FROM lp)
-            SELECT betreiber, point_id, master_id, evse_id, ladepunkt_kategorie, aggregator, aktiv, hat_dyn,
-                   row_number() OVER (PARTITION BY master_id ORDER BY aktiv DESC, aggregator, hat_dyn DESC, betreiber, point_id) = 1
+            SELECT betreiber, point_id, master_id, evse_id, ladepunkt_kategorie, aggregator, gemeldet, hat_dyn,
+                   row_number() OVER (PARTITION BY master_id ORDER BY gemeldet DESC, aggregator, hat_dyn DESC, betreiber, point_id) = 1
                        ist_stammquelle,
-                   hat_dyn AND row_number() OVER (PARTITION BY master_id ORDER BY hat_dyn DESC, aktiv DESC, aggregator,
+                   hat_dyn AND row_number() OVER (PARTITION BY master_id ORDER BY hat_dyn DESC, gemeldet DESC, aggregator,
                                                   betreiber, point_id) = 1 ist_statusquelle
             FROM m""")
         self.q("""CREATE OR REPLACE TEMP TABLE master AS
             WITH q AS (SELECT master_id, count(*) n_quellen, string_agg(betreiber, ',' ORDER BY betreiber) quellen,
-                              bool_or(aktiv) aktiv, any_value(betreiber) FILTER (WHERE ist_statusquelle) status_betreiber,
+                              bool_or(gemeldet) gemeldet, any_value(betreiber) FILTER (WHERE ist_statusquelle) status_betreiber,
                               any_value(point_id) FILTER (WHERE ist_statusquelle) status_point_id
                        FROM zuordnung GROUP BY 1),
                  e AS (SELECT z.master_id, min(lp.erstmals) erstmals FROM zuordnung z JOIN lp USING (betreiber, point_id) GROUP BY 1)
-            SELECT z.master_id, lp.evse_id, lp.betreiber, lp.point_id, lp.station_id, lp.site_id, q.aktiv,
-                   e.erstmals, CASE WHEN NOT q.aktiv THEN lp.entfernt END entfernt,
+            SELECT z.master_id, lp.evse_id, lp.betreiber, lp.point_id, lp.station_id, lp.site_id, q.gemeldet,
+                   e.erstmals, CASE WHEN NOT q.gemeldet THEN lp.entfernt END entfernt,
                    lp.current_type, lp.max_power_kw, lp.ladepunkt_kategorie, lp.connectors, lp.number_of_connectors, lp.usage_type,
                    lp.betreiber_id, lp.betreiber_id_herkunft, lp.betreiber_name, lp.betreiber_name_quelle,
                    lp.operator_id, lp.operator_name, lp.site_name, lp.street, lp.postcode, lp.city, lp.lat, lp.lon,
@@ -253,23 +253,23 @@ class Gold:
                        self.gold / "dim_ladepunkt.parquet")
         n_b = self.write("""
             WITH v AS (SELECT lp.betreiber_name, lp.name_roh, count(*) n FROM lp JOIN zuordnung z USING (betreiber, point_id)
-                       WHERE z.ist_stammquelle AND lp.aktiv AND lp.name_roh IS NOT NULL GROUP BY ALL),
+                       WHERE z.ist_stammquelle AND lp.gemeldet AND lp.name_roh IS NOT NULL GROUP BY ALL),
                  vv AS (SELECT betreiber_name, count(*) namen_varianten,
                                string_agg(name_roh, ' | ' ORDER BY rn) FILTER (WHERE rn <= 5) namen_beispiele
                         FROM (SELECT *, row_number() OVER (PARTITION BY betreiber_name ORDER BY n DESC, name_roh) rn FROM v)
                         GROUP BY 1),
                  g AS (SELECT betreiber_name, string_agg(DISTINCT betreiber_name_quelle, ',') betreiber_name_quelle,
-                              count(*) FILTER (WHERE aktiv) ladepunkte_aktiv, count(*) ladepunkte,
+                              count(*) FILTER (WHERE gemeldet) ladepunkte_gemeldet, count(*) ladepunkte,
                               string_agg(DISTINCT betreiber_id, ',' ORDER BY betreiber_id) betreiber_ids,
                               string_agg(DISTINCT betreiber, ',' ORDER BY betreiber) quellen
                        FROM master GROUP BY 1)
             SELECT g.*, coalesce(vv.namen_varianten, 0) namen_varianten, vv.namen_beispiele
-            FROM g LEFT JOIN vv USING (betreiber_name) ORDER BY ladepunkte_aktiv DESC, betreiber_name""",
+            FROM g LEFT JOIN vv USING (betreiber_name) ORDER BY ladepunkte_gemeldet DESC, betreiber_name""",
                          self.gold / "dim_betreiber.parquet")
         geo = self.q("SELECT count(*) FILTER (WHERE bundesland IS NULL), count(*) FILTER (WHERE status_betreiber IS NULL) "
-                     "FROM master WHERE aktiv").fetchone()
-        self.log(f"dim_ladepunkt: {n} Ladepunkte aus {n_z} Angeboten; aktiv ohne Bundesland: {geo[0]}, "
-                 f"aktiv ohne Statusquelle: {geo[1]}; {n_b} Betreiber")
+                     "FROM master WHERE gemeldet").fetchone()
+        self.log(f"dim_ladepunkt: {n} Ladepunkte aus {n_z} Angeboten; gemeldet ohne Bundesland: {geo[0]}, "
+                 f"gemeldet ohne Statusquelle: {geo[1]}; {n_b} Betreiber")
 
     def betreiber_namen(self):
         """Betreiber je Angebotszeile (db/SCHEMA.md 4.9).

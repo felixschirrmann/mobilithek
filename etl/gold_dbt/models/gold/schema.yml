@@ -71,11 +71,11 @@ models:
       - name: quelle
         description: Stammquelle (Mobilithek-Angebot), aus der die Stammdaten stammen.
         data_tests: [not_null]
-      - name: aktiv
+      - name: gemeldet
         description: Ladepunkt in der letzten Stammdaten-Lieferung mindestens einer Quelle enthalten.
         data_tests: [not_null]
       - name: entfernt
-        description: Zeitpunkt, ab dem der Ladepunkt in keiner Quelle mehr geliefert wird (nur wenn nicht aktiv).
+        description: Zeitpunkt, ab dem der Ladepunkt in keiner Quelle mehr geliefert wird (nur wenn nicht gemeldet).
       - name: ladepunkt_kategorie
         description: Leistungsklasse nach max_power_kw; 'unbekannt' ohne Leistungsangabe.
         data_tests:
@@ -139,7 +139,7 @@ models:
 
   - name: dim_betreiber
     description: Ein Eintrag je Betreibername mit Ladepunkten, Betreiber-IDs, Quellen und gemeldeten Namensvarianten.
-    meta: {export: dim_betreiber.parquet, order_by: "ladepunkte_aktiv DESC, betreiber_name"}
+    meta: {export: dim_betreiber.parquet, order_by: "ladepunkte_gemeldet DESC, betreiber_name"}
     columns:
       - name: betreiber_name
         data_tests: [unique, not_null]

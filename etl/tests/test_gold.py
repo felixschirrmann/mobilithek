@@ -276,7 +276,7 @@ def run_all():
                   "agg_monat_ladepunkt/*/*.parquet", "agg_bestand_monat.parquet", "agg_preis_monat.parquet"):
             assert all(r["betreiber_id"] and r["betreiber_name"] and r["quelle"] for r in rows(gold, t, order="1")), t
         bs = {r["betreiber_name"]: r for r in rows(gold, "dim_betreiber.parquet", order="1")}
-        assert bs["Operator GmbH"]["ladepunkte_aktiv"] == 5 and bs[g_name]["betreiber_ids"] == "DE*GAP"
+        assert bs["Operator GmbH"]["ladepunkte_gemeldet"] == 5 and bs[g_name]["betreiber_ids"] == "DE*GAP"
         print("ok   Betreiber in allen Tabellen, Korrekturregel")
 
         # Tageswerte: A am 29.11. (ab 13:22 Ortszeit erfasst): 1 Vorgang; Abdeckung < 100 %, 30.11. offen
