@@ -560,7 +560,7 @@ je realem Ladepunkt ohne Dubletten.
 | `agg_bestand_monat` | **stat** | `agg_bestand_monat.parquet` | je Monat (Stichtag Monatsende bzw. Stand), Quelle, Betreiber (ID + Name), Bundesland, Kategorie: Ladepunkte, AC, DC, Leistung kW, Typ 2 / CCS / CHAdeMO / Schuko, Zu- und Abgänge (erster Monat einer Quelle = Ausgangsbestand, ohne Zugänge), je `zugang_hinweis` |
 | `agg_preis_monat` | **dyn + stat** (aus `fct_preis`) | `agg_preis_monat.parquet` | je Monat, Quelle, Betreiber (ID + Name), Kategorie: Ladepunkte, mit Preis, kWh-Preis Median/Min/Max, Anteil und Median Minutenpreis, Anteil/Median/ab-Minute/Bezug Blockiergebühr, Grundpreis, Anteil tageszeitabhängig, Preisänderungen, Änderung kWh-Median zum Vormonat; aus `fct_preis`, je `zugang_hinweis`, Preisänderungen je realem Ladepunkt (4.7) |
 | `dash_ladepunkt` | aus `dim_ladepunkt` | `dash_ladepunkt.parquet` | Dashboard A im Langformat: Bestand aktuell und je Monatsende, Anzahl und Ladeleistung je Ebene (Ladepunkt, Ladestation, Ladestandort) und Ladepunktart (6.13) |
-| `dash_status` | aus `dim_ladepunkt`, `agg_tag_ladepunkt` | `dash_status.parquet` | Dashboard B im Langformat: Ø Zeit je Status je Ladepunkt-Tag und Ø Ladepunkte in Betrieb, je Monat und Tag, 24 h oder 6–18 Uhr (6.13) |
+| `dash_status` | aus `dim_ladepunkt`, `agg_tag_ladepunkt` | `dash_status.parquet` | Dashboard B im Langformat: Ø Zeit je Status je Ladepunkt-Tag und Ø Ladepunkte in Betrieb, je Monat und Tag, 24 h, Tag (6–18 Uhr) oder Nacht (18–6 Uhr) (6.13) |
 
 Zwischenstände (nicht im Abgleich zum Laptop): `db/_dbt/` – Arbeits-DB `gold.duckdb` (alle Modelle, auch die
 tagesweisen Tabellen über alle Tage), Dateiindex `status_dateien.parquet`, `dbt_target/` (Manifest, Logs).
@@ -828,9 +828,11 @@ und Anzeige im Dashboard-Ordner (`specs_views.md`, `specs_dashboard.md`, nicht i
 | Tabelle | Spalten |
 |---|---|
 | `dash_ladepunkt` | `datenstand` (`aktuell`, `MM-JJJJ`), `stichtag`, `anzeige` (`KPI`, `nach Ladepunktart`), `ebene`, `ladepunktart`, `kennzahl` (`Anzahl`, `Ladeleistung`, `Ladeleistung je Einheit`), `metrik` (`absolut`, `anteilig`), `einheit`, `wert`, `datenstand_sort`, `ebene_sort`, `ladepunktart_sort` |
-| `dash_status` | `zeitraum` (`Monat`, `Tag`), `monat` (`MM-JJJJ`), `datum`, `tageszeit` (`24 h`, `6–18 Uhr`), `ladepunktart`, `status` (`in Betrieb`, `frei`, `belegt`, `außer Betrieb`, `unbekannt`), `metrik`, `einheit`, `wert`, `monat_abgeschlossen`, `monat_beginn`, `ladepunktart_sort`, `status_sort` |
+| `dash_status` | `zeitraum` (`Monat`, `Tag`), `monat` (`MM-JJJJ`), `datum`, `tageszeit` (`24 h`, `Tag (6–18 Uhr)`, `Nacht (18–6 Uhr)`), `ladepunktart`, `status` (`in Betrieb`, `frei`, `belegt`, `außer Betrieb`, `unbekannt`), `metrik`, `einheit`, `wert`, `monat_abgeschlossen`, `monat_beginn`, `tageszeit_sort`, `ladepunktart_sort`, `status_sort` |
 
 - `dash_status` beginnt am Tag `dashboard_ab` (dbt-Variable, 30.11.2026; der 29.11. ist nur teilweise erfasst) und
   enthält nur abgeschlossene Tage. Ladepunkte im Bestand ohne Statusdaten zählen als `unbekannt`.
-- `in Betrieb`: Summe über alle Ladepunkt-Tage von (frei + belegt) / Fenster, geteilt durch die Anzahl Tage;
-  anteilig geteilt durch den Ø Bestand.
+- `in Betrieb` (nur `24 h`): Summe über alle Ladepunkt-Tage von (frei + belegt) / Tageslänge, geteilt durch die
+  Anzahl Tage; anteilig geteilt durch den Ø Bestand.
+- Nacht = 0–6 und 18–24 Uhr desselben Kalendertags, gerechnet als ganzer Tag minus 6–18 Uhr (an Tagen mit
+  Zeitumstellung 11 bzw. 13 h).

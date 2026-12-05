@@ -3,9 +3,10 @@
 -- Tage ab var dashboard_ab. Statuszeit aus agg_tag_ladepunkt der Statusquelle; ohne Statusdaten zählt die ganze Zeit
 -- als unbekannt. unbekannt = Fenster − frei − belegt − außer Betrieb (luecke_s steckt schon in den Kategorien).
 -- zeitraum: 'Monat' (alle abgeschlossenen Tage des Monats, laufender Monat bis gestern) oder 'Tag'.
--- tageszeit: '24 h' oder '6–18 Uhr' (Europe/Berlin).
--- status 'in Betrieb' (KPI): zeitgewichtete Ø Anzahl Ladepunkte je Tag mit Status frei oder belegt;
---   anteilig = Anteil am Ø Bestand. Die vier Status ergeben zusammen 24 h bzw. 12 h und 100 %.
+-- tageszeit (Europe/Berlin): '24 h', 'Tag (6–18 Uhr)', 'Nacht (18–6 Uhr)'; Nacht = 0–6 und 18–24 Uhr desselben
+--   Kalendertags (ganzer Tag minus 6–18 Uhr; an Tagen mit Zeitumstellung 11 bzw. 13 h).
+-- status 'in Betrieb' (KPI, nur 24 h): zeitgewichtete Ø Anzahl Ladepunkte je Tag mit Status frei oder belegt;
+--   anteilig = Anteil am Ø Bestand. Die vier Status ergeben zusammen die Länge der Tageszeit und 100 %.
 WITH tage AS (
     SELECT CAST(x AS DATE) AS datum,
            epoch(timezone('{{ var("tz") }}', x + INTERVAL 1 DAY) - timezone('{{ var("tz") }}', x)) AS tag_s
@@ -32,8 +33,13 @@ lt AS (
            coalesce(s.frei_s, 0) AS f, coalesce(s.belegt_s, 0) AS bl, coalesce(s.ausser_betrieb_s, 0) AS ab
     FROM bestand b LEFT JOIN s USING (datum, master_id)
     UNION ALL
-    SELECT b.datum, b.lpart, '6–18 Uhr', 43200,
+    SELECT b.datum, b.lpart, 'Tag (6–18 Uhr)', 43200,
            coalesce(s.frei_6_18_s, 0), coalesce(s.belegt_6_18_s, 0), coalesce(s.ausser_betrieb_6_18_s, 0)
+    FROM bestand b LEFT JOIN s USING (datum, master_id)
+    UNION ALL
+    SELECT b.datum, b.lpart, 'Nacht (18–6 Uhr)', b.tag_s - 43200,
+           coalesce(s.frei_s - s.frei_6_18_s, 0), coalesce(s.belegt_s - s.belegt_6_18_s, 0),
+           coalesce(s.ausser_betrieb_s - s.ausser_betrieb_6_18_s, 0)
     FROM bestand b LEFT JOIN s USING (datum, master_id)
 ),
 agg AS (
@@ -66,6 +72,7 @@ lang AS (
         ('unbekannt',     'absolut',  'Stunden', a.unbek_h),
         ('unbekannt',     'anteilig', '%',       a.unbek_pct)
     ) AS v(status, metrik, einheit, wert)
+    WHERE v.status <> 'in Betrieb' OR a.tageszeit = '24 h'   -- in Betrieb hängt kaum von der Tageszeit ab
 )
 SELECT
     zeitraum, monat, datum, tageszeit, ladepunktart, status, metrik, einheit, wert,
@@ -74,6 +81,7 @@ SELECT
         <= CAST(timezone('{{ var("tz") }}', {{ stand() }}) AS DATE)                    AS monat_abgeschlossen,
     CAST(strptime('01-' || monat, '%d-%m-%Y') AS DATE)                                  AS monat_beginn,
     {{ ladepunktart_sort('ladepunktart') }}                                             AS ladepunktart_sort,
+    CASE tageszeit WHEN '24 h' THEN 0 WHEN 'Tag (6–18 Uhr)' THEN 1 WHEN 'Nacht (18–6 Uhr)' THEN 2 END AS tageszeit_sort,
     CASE status WHEN 'in Betrieb' THEN 0 WHEN 'frei' THEN 1 WHEN 'belegt' THEN 2
                 WHEN 'außer Betrieb' THEN 3 WHEN 'unbekannt' THEN 4 END                 AS status_sort
 FROM lang

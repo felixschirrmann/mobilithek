@@ -1,5 +1,5 @@
 -- Dashboard: Teile ergeben das Ganze. A: Ladepunktarten = Gesamt je Datenstand, Ebene, Kennzahl, Metrik.
--- B: die vier Status ergeben 100 % bzw. die Länge der Tageszeit (12 h; 24 h, an Tagen mit Zeitumstellung 23 / 25 h).
+-- B: die vier Status ergeben 100 % bzw. die Länge der Tageszeit (Tag 12 h; 24 h und Nacht an Tagen mit Zeitumstellung ± 1 h).
 {{ config(tags=['nach_tagesweise']) }}
 WITH a AS (
     SELECT datenstand, ebene, kennzahl, metrik,
@@ -11,8 +11,8 @@ WITH a AS (
 ),
 b AS (
     SELECT zeitraum, monat, datum, tageszeit, ladepunktart, metrik, sum(wert) AS teile,
-           CASE WHEN metrik = 'anteilig' THEN 100 WHEN tageszeit = '6–18 Uhr' THEN 12 ELSE 24 END AS ganzes,
-           CASE WHEN metrik = 'absolut' AND tageszeit = '24 h' THEN 1.0001 ELSE 1e-6 END AS toleranz
+           CASE WHEN metrik = 'anteilig' THEN 100 WHEN tageszeit = '24 h' THEN 24 ELSE 12 END AS ganzes,
+           CASE WHEN metrik = 'absolut' AND tageszeit <> 'Tag (6–18 Uhr)' THEN 1.0001 ELSE 1e-6 END AS toleranz
     FROM {{ ref('dash_status') }}
     WHERE status <> 'in Betrieb'
     GROUP BY zeitraum, monat, datum, tageszeit, ladepunktart, metrik
