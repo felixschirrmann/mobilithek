@@ -512,7 +512,7 @@ eco_movement. Tesla meldet im täglichen Gesamtstand (08:00 UTC) rund drei Viert
 | 9 | Wo rechnen | ✅ auf der VM im Parser-Dienst; je Lauf die letzten 3 Tage, ältere bleiben stehen |
 | 10 | Ladepunkt-Kategorien | ✅ fünf Leistungsklassen in jeder Tabelle (4.6) |
 | 11 | Betreiber | ✅ `quelle` (Mobilithek-Angebot) getrennt von `betreiber_id`/`betreiber_name` (tatsächlicher Betreiber), in jeder Tabelle; Tabelle `dim_betreiber` als Nachschlagewerk (4.9) |
-| 12 | Tabellennamen 3_gold | ✅ Vorsatz nach Art: `dim_` Stammdaten, `fct_` Ereignisse, `agg_` Verdichtungen, `map_` Verknüpfungen (Abschnitt 6) |
+| 12 | Tabellennamen 3_gold | ✅ Vorsatz nach Art: `dim_` Stammdaten, `fct_` Ereignisse, `agg_` Verdichtungen, `map_` Verknüpfungen, `dash_` fertig gerechnet fürs Dashboard (Abschnitt 6) |
 | 13 | Preisverlauf | ✅ `fct_preis`: Abschnitt je echter Preisänderung und realem Ladepunkt; `agg_preis_monat` daraus (4.7) |
 | 14 | Private Ladepunkte | ✅ `zugang_hinweis` aus dem Standortnamen, zum Filtern in jeder Tabelle (4.10) |
 | 15 | `usage_type` | ✅ nicht in 3_gold (nur `electricVehicle` oder leer); bleibt in 2_silver |
@@ -559,6 +559,8 @@ je realem Ladepunkt ohne Dubletten.
 | `agg_monat_ladepunkt` | **dyn**, Merkmale aus stat | `agg_monat_ladepunkt/monat=…/` | wie Tag, je Monat summiert; Dauer-Mittel/Median aus den Ladevorgängen des Monats |
 | `agg_bestand_monat` | **stat** | `agg_bestand_monat.parquet` | je Monat (Stichtag Monatsende bzw. Stand), Quelle, Betreiber (ID + Name), Bundesland, Kategorie: Ladepunkte, AC, DC, Leistung kW, Typ 2 / CCS / CHAdeMO / Schuko, Zu- und Abgänge (erster Monat einer Quelle = Ausgangsbestand, ohne Zugänge), je `zugang_hinweis` |
 | `agg_preis_monat` | **dyn + stat** (aus `fct_preis`) | `agg_preis_monat.parquet` | je Monat, Quelle, Betreiber (ID + Name), Kategorie: Ladepunkte, mit Preis, kWh-Preis Median/Min/Max, Anteil und Median Minutenpreis, Anteil/Median/ab-Minute/Bezug Blockiergebühr, Grundpreis, Anteil tageszeitabhängig, Preisänderungen, Änderung kWh-Median zum Vormonat; aus `fct_preis`, je `zugang_hinweis`, Preisänderungen je realem Ladepunkt (4.7) |
+| `dash_ladepunkt` | aus `dim_ladepunkt` | `dash_ladepunkt.parquet` | Dashboard A im Langformat: Bestand aktuell und je Monatsende, Anzahl und Ladeleistung je Ebene (Ladepunkt, Ladestation, Ladestandort) und Ladepunktart (6.13) |
+| `dash_status` | aus `dim_ladepunkt`, `agg_tag_ladepunkt` | `dash_status.parquet` | Dashboard B im Langformat: Ø Zeit je Status je Ladepunkt-Tag und Ø Ladepunkte in Betrieb, je Monat und Tag, 24 h oder 6–18 Uhr (6.13) |
 
 Zwischenstände (nicht im Abgleich zum Laptop): `db/_dbt/` – Arbeits-DB `gold.duckdb` (alle Modelle, auch die
 tagesweisen Tabellen über alle Tage), Dateiindex `status_dateien.parquet`, `dbt_target/` (Manifest, Logs).
@@ -764,6 +766,8 @@ Schlüssel: (`datum`, `quelle`, `point_id`). Partition `datum=…/`. Nur Angebot
 | tag_s | DOUBLE | Länge des Tages in Sekunden (laufender Tag: bis zum Stand; Zeitumstellung: 23 bzw. 25 h) | abgeleitet |
 | n_statuswechsel | BIGINT | Abschnitte, die an diesem Tag mit einer Meldung beginnen | dyn |
 | tag_abgeschlossen | BOOLEAN | der Tag liegt vollständig vor dem Stand | abgeleitet |
+| frei_6_18_s, belegt_6_18_s, ausser_betrieb_6_18_s, unbekannt_6_18_s | DOUBLE | Sekunden je Statuskategorie zwischen 6 und 18 Uhr (Europe/Berlin) | dyn |
+| fenster_6_18_s | DOUBLE | Länge des Fensters 6–18 Uhr in Sekunden (43.200; laufender Tag bis zum Stand) | abgeleitet |
 
 ### 6.10 `agg_monat_ladepunkt` (dyn) – eine Zeile je Angebotszeile und Monat
 Schlüssel: (`monat`, `quelle`, `point_id`). Partition `monat=JJJJ-MM/`. Summen aus 6.9; Dauer-Kennzahlen aus den
@@ -813,3 +817,20 @@ Schlüssel: alle Spalten bis `zugang_hinweis`. Preis je realem Ladepunkt zum Sti
 | tageszeit_anteil_pct | DOUBLE | Anteil (%) mit tageszeitabhängigem Preis | dyn / stat |
 | preisaenderungen | INTEGER | echte Preisänderungen (`fct_preis.ist_aenderung`) mit Beginn im Monat | abgeleitet |
 | kwh_median_aenderung | DOUBLE | Änderung des kWh-Medians gegenüber dem Vormonat derselben Gruppe | abgeleitet |
+
+### 6.13 `dash_ladepunkt`, `dash_status` – fertig gerechnet für das Dashboard
+Langformat: jede Kombination der Dashboard-Filter ist eine Zeile mit fertigem `wert`; das Dashboard filtert nur.
+Modelle in `etl/gold_dbt/models/dashboard/`, bei jedem Gold-Lauf neu (Tag `nach_tagesweise`). Ladepunktart: NLP bis
+22 kW, SLP über 22 bis 149 kW, HPC ab 150 kW, `unbekannt` ohne Leistungsangabe (Makro `ladepunktart`). Rechenregeln
+und Anzeige im Dashboard-Ordner (`specs_views.md`, `specs_dashboard.md`, nicht im Repo); Test `tests/dashboard_summen.sql`
+(Teile ergeben das Ganze).
+
+| Tabelle | Spalten |
+|---|---|
+| `dash_ladepunkt` | `datenstand` (`aktuell`, `MM-JJJJ`), `stichtag`, `anzeige` (`KPI`, `nach Ladepunktart`), `ebene`, `ladepunktart`, `kennzahl` (`Anzahl`, `Ladeleistung`, `Ladeleistung je Einheit`), `metrik` (`absolut`, `anteilig`), `einheit`, `wert`, `datenstand_sort`, `ebene_sort`, `ladepunktart_sort` |
+| `dash_status` | `zeitraum` (`Monat`, `Tag`), `monat` (`MM-JJJJ`), `datum`, `tageszeit` (`24 h`, `6–18 Uhr`), `ladepunktart`, `status` (`in Betrieb`, `frei`, `belegt`, `außer Betrieb`, `unbekannt`), `metrik`, `einheit`, `wert`, `monat_abgeschlossen`, `monat_beginn`, `ladepunktart_sort`, `status_sort` |
+
+- `dash_status` beginnt am Tag `dashboard_ab` (dbt-Variable, 30.11.2026; der 29.11. ist nur teilweise erfasst) und
+  enthält nur abgeschlossene Tage. Ladepunkte im Bestand ohne Statusdaten zählen als `unbekannt`.
+- `in Betrieb`: Summe über alle Ladepunkt-Tage von (frei + belegt) / Fenster, geteilt durch die Anzahl Tage;
+  anteilig geteilt durch den Ø Bestand.

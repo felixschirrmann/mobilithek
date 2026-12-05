@@ -28,4 +28,4 @@ etl/gold_dbt/target/
 etl/gold_dbt/logs/
 etl/gold_dbt/dbt_packages/
 etl/gold_dbt/.user.yml
-dashboard/
+/dashboard/

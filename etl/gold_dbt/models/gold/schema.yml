@@ -262,6 +262,12 @@ models:
                 values: ['privat / Mitarbeiter', 'eingeschränkt (Kunden, Firma, Fuhrpark)']
       - name: tag_abgeschlossen
         description: Der Tag liegt vollständig vor dem Stand.
+      - name: fenster_6_18_s
+        description: Sekunden von 6 bis 18 Uhr (Europe/Berlin); laufender Tag nur bis zum Stand.
+      - name: frei_6_18_s
+        description: >
+          Sekunden je Statuskategorie zwischen 6 und 18 Uhr (ebenso belegt_6_18_s, ausser_betrieb_6_18_s,
+          unbekannt_6_18_s); Rest des Fensters ohne erfassten Status.
 
   - name: agg_monat_ladepunkt
     description: Je Monat und Angebotszeile; Summen aus agg_tag_ladepunkt, Dauer-Kennzahlen aus fct_ladevorgang.

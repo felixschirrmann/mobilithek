@@ -1,0 +1,47 @@
+version: 2
+# Fertig gerechnete Tabellen für das Dashboard (Langformat: jede Filterkombination eine Zeile mit wert).
+# Spezifikation: dashboard/aufbau/specs_views.md (Rechnung) und specs_dashboard.md (Anzeige).
+
+models:
+  - name: dash_ladepunkt
+    description: >
+      Dashboard A: Bestand an Ladepunkten (aktuell und je Monatsende), Anzahl und Ladeleistung je Ebene
+      (Ladepunkt, Ladestation, Ladestandort) und Ladepunktart.
+    meta: {export: dash_ladepunkt.parquet, order_by: "datenstand_sort, anzeige, ebene_sort, kennzahl, metrik, ladepunktart_sort"}
+    columns:
+      - name: datenstand
+        description: "'aktuell' oder 'MM-JJJJ' (Bestand am Monatsende)."
+        data_tests: [not_null]
+      - name: anzeige
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['KPI', 'nach Ladepunktart']
+      - name: ebene
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Ladepunkt', 'Ladestation', 'Ladestandort']
+      - name: ladepunktart_sort
+        data_tests: [not_null]
+
+  - name: dash_status
+    description: >
+      Dashboard B: Zeit je Statuskategorie als Mittel je Ladepunkt-Tag (Stunden bzw. % der Tageszeit) und
+      zeitgewichtete Ø Anzahl Ladepunkte in Betrieb; je Monat und je Tag, ganzer Tag oder 6–18 Uhr.
+    meta: {export: dash_status.parquet, order_by: "monat_beginn DESC, zeitraum, datum, tageszeit, ladepunktart_sort, status_sort, metrik"}
+    columns:
+      - name: zeitraum
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Monat', 'Tag']
+      - name: tageszeit
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['24 h', '6–18 Uhr']
+      - name: status_sort
+        data_tests: [not_null]
+      - name: ladepunktart_sort
+        data_tests: [not_null]

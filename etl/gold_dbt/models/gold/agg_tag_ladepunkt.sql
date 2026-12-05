@@ -1,11 +1,15 @@
 -- je Tag (av_von..av_bis) und Angebotszeile: Ladevorgänge, Auslastung, Ausfall, Abdeckung.
 -- Anteile beziehen sich auf die Zeit mit Status frei oder belegt; abdeckung_pct auf den Tag (laufender Tag: bis Stand).
+-- *_6_18_s: dieselben Sekunden nur zwischen 6 und 18 Uhr (Europe/Berlin), Fenster fenster_6_18_s (laufender Tag: bis Stand).
 {{ config(materialized='incremental', incremental_strategy='append', tags=['tagesweise'],
           pre_hook="{{ tage_loeschen('av') }}") }}
 {%- set von, bis = var('av_von'), var('av_bis') %}
-WITH t AS (SELECT datum, d1, epoch(least(d1, {{ stand() }}) - d0) AS tag_s
+WITH t AS (SELECT datum, d1, epoch(least(d1, {{ stand() }}) - d0) AS tag_s,
+                  greatest(0, epoch(least(w1, {{ stand() }}) - w0)) AS fenster_6_18_s
            FROM (SELECT CAST(x AS DATE) AS datum, timezone('{{ var("tz") }}', x) AS d0,
-                        timezone('{{ var("tz") }}', x + INTERVAL 1 DAY) AS d1
+                        timezone('{{ var("tz") }}', x + INTERVAL 1 DAY) AS d1,
+                        timezone('{{ var("tz") }}', x + INTERVAL 6 HOUR) AS w0,
+                        timezone('{{ var("tz") }}', x + INTERVAL 18 HOUR) AS w1
                  FROM range(TIMESTAMP '{{ von }}', TIMESTAMP '{{ bis }}' + INTERVAL 1 DAY, INTERVAL 1 DAY) r(x))),
      i AS (SELECT datum, betreiber, point_id,
                   sum(dauer_s) FILTER (WHERE kategorie = 'frei') AS frei_s,
@@ -14,8 +18,17 @@ WITH t AS (SELECT datum, d1, epoch(least(d1, {{ stand() }}) - d0) AS tag_s
                   sum(dauer_s) FILTER (WHERE kategorie = 'unbekannt') AS unbekannt_s,
                   sum(dauer_s) FILTER (WHERE status IN {{ var('ladend') }}) AS ladend_s,
                   sum(dauer_s) AS erfasst_s, sum(luecke_s) AS luecke_s,
-                  count(*) FILTER (WHERE von = seit) AS n_statuswechsel
-           FROM (SELECT * RENAME (quelle AS betreiber) FROM {{ ref('fct_status_intervall') }}
+                  count(*) FILTER (WHERE von = seit) AS n_statuswechsel,
+                  sum(s_6_18) FILTER (WHERE kategorie = 'frei') AS frei_6_18_s,
+                  sum(s_6_18) FILTER (WHERE kategorie = 'belegt') AS belegt_6_18_s,
+                  sum(s_6_18) FILTER (WHERE kategorie = 'ausser_betrieb') AS ausser_betrieb_6_18_s,
+                  sum(s_6_18) FILTER (WHERE kategorie = 'unbekannt') AS unbekannt_6_18_s
+           FROM (SELECT * RENAME (quelle AS betreiber),
+                        -- Überschneidung des Abschnitts mit 6 bis 18 Uhr dieses Tages
+                        greatest(0, epoch(least(bis, timezone('{{ var("tz") }}', CAST(datum AS TIMESTAMP) + INTERVAL 18 HOUR))
+                                        - greatest(von, timezone('{{ var("tz") }}', CAST(datum AS TIMESTAMP) + INTERVAL 6 HOUR))))
+                            AS s_6_18
+                 FROM {{ ref('fct_status_intervall') }}
                  WHERE datum BETWEEN DATE '{{ von }}' AND DATE '{{ bis }}')
            GROUP BY ALL),
      l AS (SELECT datum, betreiber, point_id, count(*) FILTER (WHERE plausibel) AS n_ladevorgaenge,
@@ -37,7 +50,10 @@ SELECT i.datum, z.master_id, coalesce(z.ist_statusquelle, false) AS ist_statusqu
        round(100 * (i.erfasst_s - i.luecke_s) / t.tag_s, 2) AS abdeckung_pct,
        coalesce(i.frei_s, 0) AS frei_s, coalesce(i.belegt_s, 0) AS belegt_s, coalesce(i.ladend_s, 0) AS ladend_s,
        coalesce(i.ausser_betrieb_s, 0) AS ausser_betrieb_s, coalesce(i.unbekannt_s, 0) AS unbekannt_s,
-       i.erfasst_s, i.luecke_s, t.tag_s, i.n_statuswechsel, t.d1 <= {{ stand() }} AS tag_abgeschlossen
+       i.erfasst_s, i.luecke_s, t.tag_s, i.n_statuswechsel, t.d1 <= {{ stand() }} AS tag_abgeschlossen,
+       coalesce(i.frei_6_18_s, 0) AS frei_6_18_s, coalesce(i.belegt_6_18_s, 0) AS belegt_6_18_s,
+       coalesce(i.ausser_betrieb_6_18_s, 0) AS ausser_betrieb_6_18_s,
+       coalesce(i.unbekannt_6_18_s, 0) AS unbekannt_6_18_s, t.fenster_6_18_s
 FROM i JOIN t USING (datum)
 LEFT JOIN l USING (datum, betreiber, point_id)
 LEFT JOIN {{ ref('int_zuordnung') }} z USING (betreiber, point_id)
