@@ -1,9 +1,0 @@
-apiVersion: 1
-datasources:
-  - name: mobilithek
-    uid: mobilithek-duckdb
-    type: motherduck-duckdb-datasource
-    isDefault: true
-    jsonData:
-      # nur lesend öffnen: sonst hält das Plugin eine Schreibsperre und andere Prozesse können die Datei nicht lesen
-      path: /home/ubuntu/mobilithek/db/dashboard.duckdb?access_mode=read_only

@@ -1,5 +1,0 @@
-# db/dashboard.duckdb, angelegt von dashboard/export_views.py (Pfad relativ zu diesem Ordner)
-name: mobilithek
-type: duckdb
-options:
-  filename: ../../../../db/dashboard.duckdb
