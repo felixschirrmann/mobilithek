@@ -7,7 +7,7 @@ Grundlage: Bestandsaufnahme aller bisher gelieferten Rohdaten
 - dynamisch: 38 Betreiber, 7.354 Pakete, rund 528.000 Statusmeldungen (ca. 1 Stunde)
 - noch ohne Daten: evry (dyn/stat), k_u_l_rudnick_stat, parklade (HTTP 404), 17 beantragte Abos
 
-Legende: ✅ in echten Daten belegt (Zahl = Angebote, die das Feld füllen / Angebote mit Daten dieser Art; Abschnitt 3: Stand 4.12.2026, 44 Angebote mit Stammdaten, 39 mit dyn-Daten; täglich neu berechnet von `scripts/abdeckung_schema.py`) · ⚠️ Annahme · ❓ Entscheidung offen
+Legende: ✅ in echten Daten belegt (Zahl = Angebote, die das Feld füllen / Angebote mit Daten dieser Art; Abschnitt 3: Stand 5.12.2026, 44 Angebote mit Stammdaten, 39 mit dyn-Daten; täglich neu berechnet von `scripts/abdeckung_schema.py`) · ⚠️ Annahme · ❓ Entscheidung offen
 
 ---
 
@@ -158,7 +158,7 @@ Duplikatschlüssel: (`betreiber`, `point_id`, `rate_id`, `rate_last_updated`, `p
 | tax_rate | DECIMAL(5,2) | taxRate | ✅ stat 35/44 · dyn 11/39 |
 | from_minute, to_minute | INTEGER | timeBasedApplicability (z. B. Minutenpreis ab Minute 240) | ✅ stat 26 / 6 von 44 · dyn 7 / 2 von 39 |
 | price_cap | DECIMAL(10,4) | priceCap | ✅ stat 16/44 · dyn 3/39 |
-| valid_from, valid_to | TIMESTAMPTZ | overallPeriod.overallStartTime/EndTime | ✅ stat 23 / 7 von 44 · dyn 2 / 1 von 39 |
+| valid_from, valid_to | TIMESTAMPTZ | overallPeriod.overallStartTime/EndTime | ✅ stat 23 / 8 von 44 · dyn 2 / 1 von 39 |
 | time_from, time_to | TIME | recurringTimePeriodOfDay | ✅ stat 19/44 · dyn 1/39 |
 | days | VARCHAR | applicableDay, kommagetrennt | ✅ stat 3/44 · dyn 1/39 |
 | payment_means | VARCHAR | payment.paymentMeans, kommagetrennt | ✅ stat 26/44 · dyn 0/39 |
