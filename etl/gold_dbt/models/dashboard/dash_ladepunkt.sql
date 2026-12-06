@@ -1,7 +1,7 @@
 -- Dashboard A – Ladepunkte: Bestand, KPIs und Aufteilung nach Ladepunktart (dashboard/aufbau/specs_views.md, Abschnitt 2).
 -- Rangliste Betreiber/Datenanbieter: dash_ladepunkt_rang, Karte je Kreis: dash_ladepunkt_kreis (gleiche Basis int_dash_bestand).
 -- anzeige = 'KPI': je Filter Ladepunktart (Gesamt, NLP, SLP, HPC) Ladepunkte, Ladestationen, Ladestandorte,
---           Ladeleistung und Ø Ladeleistung je Ladepunkt; anteilig = Anteil der Art am Gesamtwert
+--           Ladeleistung (stationsbasiert: gemeldete Gesamtleistung der Säule, kw_station) und Ø Ladeleistung je Ladepunkt; anteilig = Anteil der Art am Gesamtwert
 --           (Stationen/Standorte: mit mindestens einem Ladepunkt der Art, an allen). Ø Ladeleistung nur absolut.
 -- anzeige = 'nach Ladepunktart': Anzahl und Ladeleistung je Art (NLP, SLP, HPC, unbekannt) und Gesamt.
 WITH lp AS (SELECT * FROM {{ ref('int_dash_bestand') }}),
@@ -19,7 +19,7 @@ kpi AS (
         count(*)                                        AS ladepunkte,
         count(DISTINCT quelle || '|' || station_id)     AS ladestationen,
         count(DISTINCT quelle || '|' || site_id)        AS ladestandorte,
-        sum(kw)                                         AS kw_summe,
+        sum(kw_station)                                 AS kw_summe,     -- stationsbasiert, ohne Plausibilitätsprüfung
         avg(kw)                                         AS kw_je_lp      -- ohne Ladepunkte ohne Leistungsangabe
     FROM art
     GROUP BY datenstand, filter_art
