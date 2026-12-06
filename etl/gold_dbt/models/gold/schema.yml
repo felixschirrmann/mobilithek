@@ -269,6 +269,31 @@ models:
           Sekunden je Statuskategorie zwischen 6 und 18 Uhr (ebenso belegt_6_18_s, ausser_betrieb_6_18_s,
           unbekannt_6_18_s); Rest des Fensters ohne erfassten Status.
 
+  - name: agg_stunde
+    description: >
+      Je Tag, Stunde (Europe/Berlin), Ladepunkt-Kategorie und Zugangshinweis: Sekunden je Statuskategorie aller
+      Statusquellen (ohne Dubletten); Kategorie und Zugangshinweis der Stammquelle. Grundlage für Tagesverläufe.
+    meta: {export: agg_stunde.parquet, order_by: "datum, stunde_beginn, ladepunkt_kategorie, zugang_hinweis"}
+    columns:
+      - name: datum
+        data_tests: [not_null]
+      - name: stunde_beginn
+        description: Beginn der Stunde (Zeitpunkt); unterscheidet die doppelte Stunde 2 am Tag der Zeitumstellung im Herbst.
+        data_tests: [not_null]
+      - name: stunde
+        description: Stunde in Ortszeit (0–23).
+        data_tests: [not_null]
+      - name: ladepunkt_kategorie
+        data_tests: [not_null]
+      - name: n_ladepunkte
+        description: Angebotszeilen (Statusquellen) mit erfasstem Status in dieser Stunde.
+      - name: erfasst_s
+        description: Sekunden mit erfasstem Status (frei_s + belegt_s + ausser_betrieb_s + unbekannt_s).
+      - name: stunde_s
+        description: Länge der Stunde in Sekunden (3.600; laufende Stunde bis zum Stand).
+      - name: tag_abgeschlossen
+        description: Der Tag liegt vollständig vor dem Stand.
+
   - name: agg_monat_ladepunkt
     description: Je Monat und Angebotszeile; Summen aus agg_tag_ladepunkt, Dauer-Kennzahlen aus fct_ladevorgang.
     meta: {export: agg_monat_ladepunkt, partition: monat, order_by: "quelle, point_id"}

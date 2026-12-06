@@ -79,3 +79,24 @@ models:
         data_tests: [not_null]
       - name: ladepunktart_sort
         data_tests: [not_null]
+
+  - name: dash_status_stunde
+    description: >
+      Dashboard B, Tagesverlauf: Anteil je Statuskategorie an der erfassten Statuszeit je Stunde (Europe/Berlin), nur
+      Statusquellen; für alle Tage, Mo–Fr, Sa–So und je Wochentag, je Ladepunktart.
+    meta: {export: dash_status_stunde.parquet, order_by: "tage_sort, ladepunktart_sort, stunde, status_sort"}
+    columns:
+      - name: tage
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['alle Tage', 'Mo–Fr', 'Sa–So', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag',
+                         'Samstag', 'Sonntag']
+      - name: stunde
+        data_tests: [not_null]
+      - name: wert
+        data_tests: [not_null]
+      - name: status_sort
+        data_tests: [not_null]
+      - name: ladepunktart_sort
+        data_tests: [not_null]

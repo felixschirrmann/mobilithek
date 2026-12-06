@@ -1,6 +1,7 @@
 -- Dashboard: Teile ergeben das Ganze. A: Ladepunktarten = Gesamt je Datenstand, Kennzahl, Metrik; Ladepunkte aller
 -- Kreise = KPI Ladepunkte (höchstens 1 % ohne Kreis); je 10.000 Einwohner × Einwohner = absolut.
--- B: die vier Status ergeben 100 % bzw. die Länge der Tageszeit (Tag 12 h; 24 h und Nacht an Tagen mit Zeitumstellung ± 1 h).
+-- B: die vier Status ergeben 100 % bzw. die Länge der Tageszeit (Tag 12 h; 24 h und Nacht an Tagen mit Zeitumstellung ± 1 h);
+-- Tagesverlauf (dash_status_stunde): je Gruppe, Stunde und Ladepunktart 100 %.
 {{ config(tags=['nach_tagesweise']) }}
 WITH a AS (
     SELECT datenstand || ' ' || kennzahl || ' ' || metrik AS was,
@@ -32,6 +33,11 @@ b AS (
     FROM {{ ref('dash_status') }}
     WHERE status <> 'in Betrieb'
     GROUP BY zeitraum, monat, datum, tageszeit, ladepunktart, metrik
+),
+st AS (
+    SELECT tage || ' ' || stunde || ' ' || ladepunktart AS was, sum(wert) AS teile
+    FROM {{ ref('dash_status_stunde') }}
+    GROUP BY tage, stunde, ladepunktart
 )
 SELECT 'A' AS tabelle, was, teile - ganzes AS diff
 FROM a WHERE abs(teile - ganzes) > 1e-9 * greatest(1, abs(ganzes))   -- Rundung bei großen Summen
@@ -43,3 +49,5 @@ UNION ALL
 SELECT 'B', zeitraum || ' ' || coalesce(monat, '') || ' ' || coalesce(CAST(datum AS VARCHAR), '') || ' ' || tageszeit || ' '
             || ladepunktart || ' ' || metrik, teile - ganzes
 FROM b WHERE abs(teile - ganzes) > toleranz
+UNION ALL
+SELECT 'B Stunde', was, teile - 100 FROM st WHERE abs(teile - 100) > 1e-6

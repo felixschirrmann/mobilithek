@@ -11,3 +11,11 @@ CASE WHEN {{ kw }} IS NULL OR {{ kw }} <= 0 THEN 'unbekannt'
 {% macro ladepunktart_sort(spalte) -%}
 CASE {{ spalte }} WHEN 'Gesamt' THEN 0 WHEN 'NLP' THEN 1 WHEN 'SLP' THEN 2 WHEN 'HPC' THEN 3 WHEN 'unbekannt' THEN 4 END
 {%- endmacro %}
+
+{#- Ladepunktart aus ladepunkt_kategorie (gleiche Grenzen wie ladepunktart; HPC-Klassen zusammengefasst) -#}
+{% macro ladepunktart_aus_kategorie(kat) -%}
+CASE WHEN {{ kat }} LIKE 'Normal%' THEN 'NLP'
+     WHEN {{ kat }} LIKE 'Schnell%' THEN 'SLP'
+     WHEN {{ kat }} LIKE 'HPC%' THEN 'HPC'
+     ELSE 'unbekannt' END
+{%- endmacro %}
