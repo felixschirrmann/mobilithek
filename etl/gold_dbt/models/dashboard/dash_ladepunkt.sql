@@ -1,8 +1,10 @@
 -- Dashboard A – Ladepunkte: Bestand, KPIs und Aufteilung nach Ladepunktart (dashboard/aufbau/specs_views.md, Abschnitt 2).
 -- Rangliste Betreiber/Datenanbieter: dash_ladepunkt_rang, Karte je Kreis: dash_ladepunkt_kreis (gleiche Basis int_dash_bestand).
 -- anzeige = 'KPI': je Filter Ladepunktart (Gesamt, NLP, SLP, HPC) Ladepunkte, Ladestationen, Ladestandorte,
---           Ladeleistung (stationsbasiert: gemeldete Gesamtleistung der Säule, kw_station) und Ø Ladeleistung je Ladepunkt; anteilig = Anteil der Art am Gesamtwert
+--           Ladeleistung (wirksam, kw) und Ø Ladeleistung je Ladepunkt; anteilig = Anteil der Art am Gesamtwert
 --           (Stationen/Standorte: mit mindestens einem Ladepunkt der Art, an allen). Ø Ladeleistung nur absolut.
+--           'Ladeleistung stationsbasiert' (Summe kw_station = gemeldete Gesamtleistung der Säulen, ungeprüft) nur
+--           absolut und immer für alle Ladepunkte: in jeder Zeile des Filters Ladepunktart derselbe Gesamtwert.
 -- anzeige = 'nach Ladepunktart': Anzahl und Ladeleistung je Art (NLP, SLP, HPC, unbekannt) und Gesamt.
 WITH lp AS (SELECT * FROM {{ ref('int_dash_bestand') }}),
 
@@ -19,7 +21,8 @@ kpi AS (
         count(*)                                        AS ladepunkte,
         count(DISTINCT quelle || '|' || station_id)     AS ladestationen,
         count(DISTINCT quelle || '|' || site_id)        AS ladestandorte,
-        sum(kw_station)                                 AS kw_summe,     -- stationsbasiert, ohne Plausibilitätsprüfung
+        sum(kw)                                         AS kw_summe,     -- wirksam (bei geteilter Säulenleistung begrenzt)
+        sum(kw_station)                                 AS kw_station,   -- stationsbasiert, ohne Plausibilitätsprüfung
         avg(kw)                                         AS kw_je_lp      -- ohne Ladepunkte ohne Leistungsangabe
     FROM art
     GROUP BY datenstand, filter_art
@@ -37,7 +40,8 @@ kpi_lang AS (
         ('Ladestandorte',            'anteilig', '%',      100.0 * k.ladestandorte / g.ladestandorte),
         ('Ladeleistung',             'absolut',  'kW',     k.kw_summe),
         ('Ladeleistung',             'anteilig', '%',      100.0 * k.kw_summe / g.kw_summe),
-        ('Ladeleistung je Ladepunkt', 'absolut', 'kW',     k.kw_je_lp)
+        ('Ladeleistung je Ladepunkt', 'absolut', 'kW',     k.kw_je_lp),
+        ('Ladeleistung stationsbasiert', 'absolut', 'kW',  g.kw_station)   -- Filter Ladepunktart wirkt nicht
     ) AS v(kennzahl, metrik, einheit, wert)
 ),
 

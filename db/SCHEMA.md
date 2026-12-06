@@ -516,8 +516,9 @@ Stand 6.12.2026 (gemeldete Ladepunkte): 26.190 Ladepunkte an 10.016 Säulen begr
 ewe (−273 MW), monta (−169 MW), eco_movement (−130 MW). Ladeleistung gesamt 14.989 → 12.313 MW (−17,9 %), HPC
 11.625 → 9.092 MW (−21,8 %), SLP 1.359 → 1.269 MW, NLP 2.006 → 1.952 MW.
 
-**Stationsbasiert, ohne Plausibilitätsprüfung** (`dim_ladepunkt.max_power_kw_station`, KPI Ladeleistung in
-Dashboard A seit 6.12.2026): `max_power_kw × Gesamtleistung / Summe der Ladepunkte`, sobald die Säule eine
+**Stationsbasiert, ohne Plausibilitätsprüfung** (`dim_ladepunkt.max_power_kw_station`, eigener KPI
+`Ladeleistung stationsbasiert` in Dashboard A seit 6.12.2026, immer für alle Ladepunkte – der Filter Ladepunktart
+wirkt darauf nicht; KPI `Ladeleistung`, Ring, Karte und Top 10 bleiben wirksam): `max_power_kw × Gesamtleistung / Summe der Ladepunkte`, sobald die Säule eine
 Gesamtleistung > 0 meldet, sonst `max_power_kw`; Summe je Säule = gemeldete Gesamtleistung. Einheitenfehler und
 aufaddierte Werte gehen so ein, wie gemeldet. Stand 6.12.2026: gesamt 10.666 MW (HPC 7.719, SLP 1.221, NLP 1.726),
 v. a. eround 1.446 → 257 MW (Einheitenfehler), vaylens 422 → 312 MW, eco_movement 6.184 → 5.831 MW gegenüber wirksam.
@@ -588,7 +589,7 @@ je realem Ladepunkt ohne Dubletten.
 | `agg_monat_ladepunkt` | **dyn**, Merkmale aus stat | `agg_monat_ladepunkt/monat=…/` | wie Tag, je Monat summiert; Dauer-Mittel/Median aus den Ladevorgängen des Monats |
 | `agg_bestand_monat` | **stat** | `agg_bestand_monat.parquet` | je Monat (Stichtag Monatsende bzw. Stand), Quelle, Betreiber (ID + Name), Bundesland, Kategorie: Ladepunkte, AC, DC, Leistung kW, Typ 2 / CCS / CHAdeMO / Schuko, Zu- und Abgänge (erster Monat einer Quelle = Ausgangsbestand, ohne Zugänge), je `zugang_hinweis` |
 | `agg_preis_monat` | **dyn + stat** (aus `fct_preis`) | `agg_preis_monat.parquet` | je Monat, Quelle, Betreiber (ID + Name), Kategorie: Ladepunkte, mit Preis, kWh-Preis Median/Min/Max, Anteil und Median Minutenpreis, Anteil/Median/ab-Minute/Bezug Blockiergebühr, Grundpreis, Anteil tageszeitabhängig, Preisänderungen, Änderung kWh-Median zum Vormonat; aus `fct_preis`, je `zugang_hinweis`, Preisänderungen je realem Ladepunkt (4.7) |
-| `dash_ladepunkt` | aus `dim_ladepunkt` | `dash_ladepunkt.parquet` | Dashboard A im Langformat: Bestand aktuell und je Monatsende, KPIs (Ladepunkte, Ladestationen, Ladestandorte, Ladeleistung, Ø je Ladepunkt) je Ladepunktart und Aufteilung nach Ladepunktart (6.13) |
+| `dash_ladepunkt` | aus `dim_ladepunkt` | `dash_ladepunkt.parquet` | Dashboard A im Langformat: Bestand aktuell und je Monatsende, KPIs (Ladepunkte, Ladestationen, Ladestandorte, Ladeleistung, Ø je Ladepunkt, Ladeleistung stationsbasiert) je Ladepunktart und Aufteilung nach Ladepunktart (6.13) |
 | `dash_ladepunkt_rang` | aus `dim_ladepunkt` | `dash_ladepunkt_rang.parquet` | Dashboard A: Top 10 Betreiber, Datenanbieter und Betreiber je Datenanbieter nach Anzahl bzw. Ladeleistung (6.13) |
 | `dash_ladepunkt_kreis` | aus `dim_ladepunkt` | `dash_ladepunkt_kreis.parquet` | Dashboard A, Karte: Anzahl und Ladeleistung je Kreis, absolut und je 10.000 Einwohner (6.13) |
 | `dash_status` | aus `dim_ladepunkt`, `agg_tag_ladepunkt` | `dash_status.parquet` | Dashboard B im Langformat: Ø Zeit je Status je Ladepunkt-Tag und Ø Ladepunkte in Betrieb, gesamt, je Monat und Tag, 24 h, Tag (6–18 Uhr) oder Nacht (18–6 Uhr) (6.13) |
@@ -861,7 +862,7 @@ und Anzeige im Dashboard-Ordner (`specs_views.md`, `specs_dashboard.md`, nicht i
 
 | Tabelle | Spalten |
 |---|---|
-| `dash_ladepunkt` | `datenstand` (`aktuell`, `MM-JJJJ`), `stichtag`, `anzeige` (`KPI`, `nach Ladepunktart`), `ladepunktart` (bei KPI der Filter: `Gesamt`, `NLP`, `SLP`, `HPC`), `kennzahl` (KPI: `Ladepunkte`, `Ladestationen`, `Ladestandorte`, `Ladeleistung`, `Ladeleistung je Ladepunkt`; sonst `Anzahl`, `Ladeleistung`), `metrik` (`absolut`, `anteilig`), `einheit`, `wert`, `datenstand_sort`, `ladepunktart_sort`, `stand` (Gold-Lauf, Ortszeit) |
+| `dash_ladepunkt` | `datenstand` (`aktuell`, `MM-JJJJ`), `stichtag`, `anzeige` (`KPI`, `nach Ladepunktart`), `ladepunktart` (bei KPI der Filter: `Gesamt`, `NLP`, `SLP`, `HPC`), `kennzahl` (KPI: `Ladepunkte`, `Ladestationen`, `Ladestandorte`, `Ladeleistung`, `Ladeleistung je Ladepunkt`, `Ladeleistung stationsbasiert` (nur absolut, in jeder Ladepunktart der Gesamtwert); sonst `Anzahl`, `Ladeleistung`), `metrik` (`absolut`, `anteilig`), `einheit`, `wert`, `datenstand_sort`, `ladepunktart_sort`, `stand` (Gold-Lauf, Ortszeit) |
 | `dash_ladepunkt_rang` | `datenstand`, `ladepunktart` (Filter), `gruppe` (`Betreiber`, `Datenanbieter`, `Betreiber je Datenanbieter`), `datenanbieter` (nur bei `Betreiber je Datenanbieter`), `name`, `rang` (1–10), `kennzahl`, `metrik`, `einheit`, `wert`, `ladepunktart_sort` |
 | `dash_ladepunkt_kreis` | `datenstand`, `ladepunktart` (Filter), `kreis_id`, `kreis`, `bundesland`, `einwohner`, `einwohner_stichtag`, `kennzahl` (`Anzahl`, `Ladeleistung`), `metrik` (`absolut`, `je 10.000 Einwohner`), `einheit`, `wert` (alle 400 Kreise, ohne Ladepunkt 0), `ladepunktart_sort` |
 | `dash_status` | `zeitraum` (`Gesamt`, `Monat`, `Tag`), `monat` (`MM-JJJJ`, bei Gesamt leer), `datum`, `tageszeit` (`24 h`, `Tag (6–18 Uhr)`, `Nacht (18–6 Uhr)`), `ladepunktart`, `status` (`in Betrieb`, `frei`, `belegt`, `außer Betrieb`, `unbekannt`), `metrik`, `einheit`, `wert`, `monat_abgeschlossen`, `monat_beginn`, `tageszeit_sort`, `ladepunktart_sort`, `status_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |

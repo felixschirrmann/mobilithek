@@ -2,6 +2,7 @@
 -- Kreise = KPI Ladepunkte (höchstens 1 % ohne Kreis); je 10.000 Einwohner × Einwohner = absolut.
 -- B: die vier Status ergeben 100 % bzw. die Länge der Tageszeit (Tag 12 h; 24 h und Nacht an Tagen mit Zeitumstellung ± 1 h);
 -- Tagesverlauf (dash_status_stunde): je Gruppe, Stunde und Ladepunktart 100 %.
+-- A: KPI Ladeleistung stationsbasiert in allen vier Filterwerten gleich.
 {{ config(tags=['nach_tagesweise']) }}
 WITH a AS (
     SELECT datenstand || ' ' || kennzahl || ' ' || metrik AS was,
@@ -34,6 +35,12 @@ b AS (
     WHERE status <> 'in Betrieb'
     GROUP BY zeitraum, monat, datum, tageszeit, ladepunktart, metrik
 ),
+sb AS (   -- KPI Ladeleistung stationsbasiert: in jeder Ladepunktart derselbe Wert (Filter wirkt nicht)
+    SELECT datenstand || ' stationsbasiert' AS was, max(wert) - min(wert) AS diff, count(*) AS n
+    FROM {{ ref('dash_ladepunkt') }}
+    WHERE anzeige = 'KPI' AND kennzahl = 'Ladeleistung stationsbasiert'
+    GROUP BY datenstand
+),
 st AS (
     SELECT tage || ' ' || stunde || ' ' || ladepunktart AS was, sum(wert) AS teile
     FROM {{ ref('dash_status_stunde') }}
@@ -51,3 +58,5 @@ SELECT 'B', zeitraum || ' ' || coalesce(monat, '') || ' ' || coalesce(CAST(datum
 FROM b WHERE abs(teile - ganzes) > toleranz
 UNION ALL
 SELECT 'B Stunde', was, teile - 100 FROM st WHERE abs(teile - 100) > 1e-6
+UNION ALL
+SELECT 'A stationsbasiert', was, diff FROM sb WHERE diff > 1e-6 OR n <> 4

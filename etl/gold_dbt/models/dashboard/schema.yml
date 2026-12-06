@@ -10,8 +10,8 @@ models:
 
   - name: dash_ladepunkt
     description: >
-      Dashboard A: KPIs (Ladepunkte, Ladestationen, Ladestandorte, Ladeleistung, Ø Ladeleistung je Ladepunkt) je
-      Filter Ladepunktart und Aufteilung nach Ladepunktart, je Datenstand (aktuell und Monatsende).
+      Dashboard A: KPIs (Ladepunkte, Ladestationen, Ladestandorte, Ladeleistung, Ø Ladeleistung je Ladepunkt,
+      Ladeleistung stationsbasiert – unabhängig vom Filter) je Filter Ladepunktart und Aufteilung nach Ladepunktart, je Datenstand (aktuell und Monatsende).
     meta: {export: dash_ladepunkt.parquet, order_by: "datenstand_sort, anzeige, kennzahl, metrik, ladepunktart_sort"}
     columns:
       - name: datenstand
