@@ -3,11 +3,16 @@ version: 2
 # Spezifikation: dashboard/aufbau/specs_views.md (Rechnung) und specs_dashboard.md (Anzeige).
 
 models:
+  - name: int_dash_bestand
+    description: >
+      Basis für Dashboard A: eine Zeile je Datenstand (aktuell, Monatsende) und Ladepunkt mit Ladepunktart, Leistung,
+      Station, Standort, Betreiber, Datenanbieter (Stammquelle) und Kreis. Kein Export.
+
   - name: dash_ladepunkt
     description: >
-      Dashboard A: Bestand an Ladepunkten (aktuell und je Monatsende), Anzahl und Ladeleistung je Ebene
-      (Ladepunkt, Ladestation, Ladestandort) und Ladepunktart.
-    meta: {export: dash_ladepunkt.parquet, order_by: "datenstand_sort, anzeige, ebene_sort, kennzahl, metrik, ladepunktart_sort"}
+      Dashboard A: KPIs (Ladepunkte, Ladestationen, Ladestandorte, Ladeleistung, Ø Ladeleistung je Ladepunkt) je
+      Filter Ladepunktart und Aufteilung nach Ladepunktart, je Datenstand (aktuell und Monatsende).
+    meta: {export: dash_ladepunkt.parquet, order_by: "datenstand_sort, anzeige, kennzahl, metrik, ladepunktart_sort"}
     columns:
       - name: datenstand
         description: "'aktuell' oder 'MM-JJJJ' (Bestand am Monatsende)."
@@ -17,26 +22,43 @@ models:
           - accepted_values:
               arguments:
                 values: ['KPI', 'nach Ladepunktart']
-      - name: ebene
+      - name: ladepunktart_sort
+        data_tests: [not_null]
+
+  - name: dash_ladepunkt_rang
+    description: >
+      Dashboard A: Top 10 Betreiber und Datenanbieter nach Anzahl Ladepunkte bzw. Ladeleistung, dazu die Top 10
+      Betreiber je Datenanbieter; je Datenstand und Filter Ladepunktart.
+    meta: {export: dash_ladepunkt_rang.parquet, order_by: "datenstand, ladepunktart_sort, gruppe, datenanbieter, kennzahl, metrik, rang"}
+    columns:
+      - name: gruppe
         data_tests:
           - accepted_values:
               arguments:
-                values: ['Ladepunkt', 'Ladestation', 'Ladestandort']
-      - name: ladepunktart_sort
+                values: ['Betreiber', 'Datenanbieter', 'Betreiber je Datenanbieter']
+      - name: rang
+        data_tests: [not_null]
+
+  - name: dash_ladepunkt_kreis
+    description: >
+      Dashboard A, Karte: Anzahl Ladepunkte und Ladeleistung je Kreis (NUTS 3), je Datenstand und Filter Ladepunktart.
+    meta: {export: dash_ladepunkt_kreis.parquet, order_by: "datenstand, ladepunktart_sort, kennzahl, kreis_id"}
+    columns:
+      - name: kreis_id
         data_tests: [not_null]
 
   - name: dash_status
     description: >
       Dashboard B: Zeit je Statuskategorie als Mittel je Ladepunkt-Tag (Stunden bzw. % der Tageszeit) und
-      zeitgewichtete Ø Anzahl Ladepunkte in Betrieb (nur 24 h); je Monat und je Tag, ganzer Tag, Tag (6–18 Uhr) oder
+      zeitgewichtete Ø Anzahl Ladepunkte in Betrieb (nur 24 h); gesamt, je Monat und je Tag, ganzer Tag, Tag (6–18 Uhr) oder
       Nacht (18–6 Uhr).
-    meta: {export: dash_status.parquet, order_by: "monat_beginn DESC, zeitraum, datum, tageszeit_sort, ladepunktart_sort, status_sort, metrik"}
+    meta: {export: dash_status.parquet, order_by: "monat_beginn DESC NULLS FIRST, zeitraum, datum, tageszeit_sort, ladepunktart_sort, status_sort, metrik"}
     columns:
       - name: zeitraum
         data_tests:
           - accepted_values:
               arguments:
-                values: ['Monat', 'Tag']
+                values: ['Gesamt', 'Monat', 'Tag']
       - name: tageszeit
         data_tests:
           - accepted_values:

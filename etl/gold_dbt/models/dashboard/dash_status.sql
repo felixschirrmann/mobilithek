@@ -2,7 +2,8 @@
 -- Ladepunkt-Tag: ein Ladepunkt an einem abgeschlossenen Tag, an dem er im Bestand ist (erstmals / entfernt);
 -- Tage ab var dashboard_ab. Statuszeit aus agg_tag_ladepunkt der Statusquelle; ohne Statusdaten zählt die ganze Zeit
 -- als unbekannt. unbekannt = Fenster − frei − belegt − außer Betrieb (luecke_s steckt schon in den Kategorien).
--- zeitraum: 'Monat' (alle abgeschlossenen Tage des Monats, laufender Monat bis gestern) oder 'Tag'.
+-- zeitraum: 'Gesamt' (alle abgeschlossenen Tage ab dashboard_ab, monat leer), 'Monat' (alle abgeschlossenen Tage des
+--   Monats, laufender Monat bis gestern) oder 'Tag'.
 -- tageszeit (Europe/Berlin): '24 h', 'Tag (6–18 Uhr)', 'Nacht (18–6 Uhr)'; Nacht = 0–6 und 18–24 Uhr desselben
 --   Kalendertags (ganzer Tag minus 6–18 Uhr; an Tagen mit Zeitumstellung 11 bzw. 13 h).
 -- status 'in Betrieb' (KPI, nur 24 h): zeitgewichtete Ø Anzahl Ladepunkte je Tag mit Status frei oder belegt;
@@ -44,7 +45,7 @@ lt AS (
 ),
 agg AS (
     SELECT
-        CASE WHEN grouping(datum) = 1 THEN 'Monat' ELSE 'Tag' END           AS zeitraum,
+        CASE WHEN grouping(monat) = 1 THEN 'Gesamt' WHEN grouping(datum) = 1 THEN 'Monat' ELSE 'Tag' END AS zeitraum,
         monat, datum, tageszeit,
         CASE WHEN grouping(lpart) = 1 THEN 'Gesamt' ELSE lpart END          AS ladepunktart,
         count(*) AS n, count(DISTINCT datum) AS n_tage,
@@ -54,7 +55,8 @@ agg AS (
         100 * avg((fenster - f - bl - ab) / fenster) AS unbek_pct,
         sum((f + bl) / fenster) AS ib
     FROM (SELECT *, strftime(datum, '%m-%Y') AS monat FROM lt)
-    GROUP BY GROUPING SETS ((monat, tageszeit, lpart), (monat, tageszeit),
+    GROUP BY GROUPING SETS ((tageszeit, lpart), (tageszeit),
+                            (monat, tageszeit, lpart), (monat, tageszeit),
                             (monat, datum, tageszeit, lpart), (monat, datum, tageszeit))
 ),
 lang AS (
@@ -83,5 +85,7 @@ SELECT
     {{ ladepunktart_sort('ladepunktart') }}                                             AS ladepunktart_sort,
     CASE tageszeit WHEN '24 h' THEN 0 WHEN 'Tag (6–18 Uhr)' THEN 1 WHEN 'Nacht (18–6 Uhr)' THEN 2 END AS tageszeit_sort,
     CASE status WHEN 'in Betrieb' THEN 0 WHEN 'frei' THEN 1 WHEN 'belegt' THEN 2
-                WHEN 'außer Betrieb' THEN 3 WHEN 'unbekannt' THEN 4 END                 AS status_sort
+                WHEN 'außer Betrieb' THEN 3 WHEN 'unbekannt' THEN 4 END                 AS status_sort,
+    (SELECT min(datum) FROM tage) AS erster_tag, (SELECT max(datum) FROM tage) AS letzter_tag,
+    timezone('{{ var("tz") }}', {{ stand() }})                                          AS stand   -- Ortszeit
 FROM lang
