@@ -2,14 +2,15 @@
 -- datenstand: 'aktuell' (gemeldet = true) und je abgeschlossenem Monat 'MM-JJJJ'
 --             (Bestand am Monatsende; erscheint ab dem 1. des Folgemonats, jedes Mal neu gerechnet).
 -- Leistung, Station, Standort, Betreiber und Kreis haben in Gold keine Historie: auch Monatsstände rechnen mit dem
--- heutigen Wert. Datenanbieter = Stammquelle des Ladepunkts (quelle), Anzeigename aus etl/ref/datenanbieter.csv.
+-- heutigen Wert. Ladeleistung = max_power_kw_wirksam (Nennleistung, anteilig begrenzt auf die Gesamtleistung der Säule,
+-- db/SCHEMA.md 4.12); die Ladepunktart richtet sich weiter nach der Nennleistung. Datenanbieter = Stammquelle des Ladepunkts (quelle), Anzeigename aus etl/ref/datenanbieter.csv.
 WITH
 dim AS (
     SELECT
         master_id, quelle, station_id, site_id, gemeldet, kreis_id,
         coalesce(betreiber_name, 'ohne Angabe')                   AS betreiber,
-        {{ ladepunktart('max_power_kw') }}                        AS lpart,
-        CASE WHEN max_power_kw > 0 THEN max_power_kw END          AS kw,
+        {{ ladepunktart('max_power_kw') }}                        AS lpart,   -- Art nach Nennleistung
+        max_power_kw_wirksam                                      AS kw,      -- bei geteilter Säulenleistung begrenzt
         CAST(timezone('{{ var("tz") }}', erstmals) AS DATE)       AS von,
         CAST(timezone('{{ var("tz") }}', entfernt) AS DATE)       AS bis   -- leer = noch gemeldet
     FROM {{ ref('dim_ladepunkt') }}

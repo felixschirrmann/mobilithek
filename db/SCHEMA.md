@@ -496,6 +496,26 @@ vaylens, ewe; nur einmal täglich bei eco_movement, chargecloud, enbw, tesla, e_
 Gesamtstände zeigten z. B. 490 nicht mehr gemeldete Ladepunkte bei eround (115 davon zuletzt belegt), 451 bei
 eco_movement. Tesla meldet im täglichen Gesamtstand (08:00 UTC) rund drei Viertel der Ladepunkte als `unknown`.
 
+### 4.12 Wirksame Ladeleistung ✅ (6.12.2026)
+Die Säule (`dim_station.total_max_kw`, AFIR `totalMaximumPower`) meldet, wie viel Leistung alle Ladepunkte zusammen
+abgeben können. Teilen sich Ladepunkte die Leistung (z. B. zwei 300-kW-Punkte an einer 300-kW-Säule), ist die Summe
+der Nennleistungen zu hoch. `dim_ladepunkt.max_power_kw_wirksam` begrenzt deshalb die Nennleistung anteilig:
+
+- Gesamtleistung der Säule zählt nur, wenn sie **> 0**, **kleiner als die Summe** der Nennleistungen der gemeldeten
+  Ladepunkte der Säule (mit Leistungsangabe) und **mindestens so groß wie der größte einzelne Ladepunkt** ist. Sonst
+  fehlt sie (volkswagengroupcharging), ist nur aufaddiert (die meisten Sammelanbieter) oder hat einen Einheitenfehler
+  (eround, enio: Faktor ~1000 zu klein) und wird ignoriert, nicht hochgerechnet.
+- `max_power_kw_wirksam = max_power_kw × Gesamtleistung / Summe der Ladepunkte`, sonst `max_power_kw`; leer ohne
+  Leistungsangabe. Gerechnet je Angebot und Säule der Stammquelle, jüngste Fassung (keine Historie wie bei allen
+  Stammdaten).
+- Ladepunkt-Kategorie (4.6) und Ladepunktart im Dashboard richten sich weiter nach der **Nennleistung**
+  `max_power_kw`; die Dashboard-Tabellen `dash_ladepunkt*` summieren die wirksame Leistung.
+
+Stand 6.12.2026 (gemeldete Ladepunkte): 26.190 Ladepunkte an 10.016 Säulen begrenzt, v. a. enbwmobility (11.737 LP,
+−1.086 MW), tesla (4.025 LP, −935 MW: 250 kW je Säule mit 8–20 Ladepunkten à 250 kW; Regel bewusst ohne Ausnahme),
+ewe (−273 MW), monta (−169 MW), eco_movement (−130 MW). Ladeleistung gesamt 14.989 → 12.313 MW (−17,9 %), HPC
+11.625 → 9.092 MW (−21,8 %), SLP 1.359 → 1.269 MW, NLP 2.006 → 1.952 MW.
+
 ---
 
 ## 5. Entscheidungen
@@ -518,6 +538,7 @@ eco_movement. Tesla meldet im täglichen Gesamtstand (08:00 UTC) rund drei Viert
 | 14 | Private Ladepunkte | ✅ `zugang_hinweis` aus dem Standortnamen, zum Filtern in jeder Tabelle (4.10) |
 | 15 | `usage_type` | ✅ nicht in 3_gold (nur `electricVehicle` oder leer); bleibt in 2_silver |
 | 16 | Gesamtstände | ✅ erkennen; fehlende Ladepunkte werden `nicht_gemeldet`, Feed-Qualität in `dim_abo` (4.11) |
+| 17 | Ladeleistung | ✅ Nennleistung je Ladepunkt, anteilig begrenzt auf eine plausible Gesamtleistung der Säule (`max_power_kw_wirksam`, 4.12); ersetzt am 6.12.2026 die rein ladepunktbasierte Summe |
 
 ---
 
@@ -639,6 +660,7 @@ wird deshalb als letztes Modell gebaut. Nur Ladepunkte in Betrieb: `WHERE gemeld
 | erstmals | TIMESTAMPTZ | erste Lieferung durch irgendeine Quelle | stat |
 | entfernt | TIMESTAMPTZ | ab hier in keiner Quelle mehr geliefert; nur bei `gemeldet = false` | stat |
 | current_type, max_power_kw | VARCHAR, DOUBLE | Stromart und höchste Ladeleistung in kW | stat |
+| max_power_kw_wirksam | DOUBLE | Nennleistung, anteilig begrenzt auf die Gesamtleistung der Säule, wenn plausibel (4.12); leer ohne Leistungsangabe | abgeleitet |
 | ladepunkt_kategorie | VARCHAR | Leistungsklasse (4.6) | abgeleitet |
 | connectors | VARCHAR | Steckertypen, kommagetrennt (`iec62196T2`, `iec62196T2COMBO`, `chademo`, `domesticF` …) | stat |
 | number_of_connectors | INTEGER | Anzahl Stecker | stat |
@@ -839,6 +861,7 @@ und Anzeige im Dashboard-Ordner (`specs_views.md`, `specs_dashboard.md`, nicht i
 | `dash_status_stunde` | `tage` (`alle Tage`, `Mo–Fr`, `Sa–So`, `Montag` … `Sonntag`), `tage_sort`, `stunde` (0–23, Ortszeit), `ladepunktart`, `status` (`frei`, `belegt`, `außer Betrieb`, `unbekannt`), `einheit` (`%`), `wert`, `n_tage`, `ladepunktart_sort`, `status_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
 
 - Basis von A ist das Zwischenmodell `int_dash_bestand` (eine Zeile je Datenstand und Ladepunkt, kein Export).
+  Ladeleistung = `dim_ladepunkt.max_power_kw_wirksam` (4.12), Ladepunktart nach Nennleistung.
   Datenanbieter = Stammquelle des Ladepunkts (`quelle`), Anzeigename aus `etl/ref/datenanbieter.csv` (von Hand
   gepflegt; fehlt ein Eintrag, steht `quelle`). Kreis aus `dim_ladepunkt.kreis_id`.
 - Einwohner je Kreis aus `etl/ref/einwohner_nuts3_de.csv` (Eurostat `demo_r_pjanaggr3`, Stichtag 1. Januar; neu

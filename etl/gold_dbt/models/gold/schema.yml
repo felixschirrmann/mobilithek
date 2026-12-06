@@ -76,6 +76,11 @@ models:
         data_tests: [not_null]
       - name: entfernt
         description: Zeitpunkt, ab dem der Ladepunkt in keiner Quelle mehr geliefert wird (nur wenn nicht gemeldet).
+      - name: max_power_kw_wirksam
+        description: >
+          Nennleistung max_power_kw, anteilig begrenzt auf die gemeldete Gesamtleistung der Säule (totalMaximumPower),
+          wenn diese plausibel ist (> 0, < Summe der Ladepunkte der Säule, >= größter Ladepunkt); sonst max_power_kw.
+          Leer ohne Leistungsangabe (db/SCHEMA.md 4.12).
       - name: ladepunkt_kategorie
         description: Leistungsklasse nach max_power_kw; 'unbekannt' ohne Leistungsangabe.
         data_tests:
