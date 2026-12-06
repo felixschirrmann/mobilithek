@@ -561,7 +561,7 @@ je realem Ladepunkt ohne Dubletten.
 | `agg_preis_monat` | **dyn + stat** (aus `fct_preis`) | `agg_preis_monat.parquet` | je Monat, Quelle, Betreiber (ID + Name), Kategorie: Ladepunkte, mit Preis, kWh-Preis Median/Min/Max, Anteil und Median Minutenpreis, Anteil/Median/ab-Minute/Bezug Blockiergebühr, Grundpreis, Anteil tageszeitabhängig, Preisänderungen, Änderung kWh-Median zum Vormonat; aus `fct_preis`, je `zugang_hinweis`, Preisänderungen je realem Ladepunkt (4.7) |
 | `dash_ladepunkt` | aus `dim_ladepunkt` | `dash_ladepunkt.parquet` | Dashboard A im Langformat: Bestand aktuell und je Monatsende, KPIs (Ladepunkte, Ladestationen, Ladestandorte, Ladeleistung, Ø je Ladepunkt) je Ladepunktart und Aufteilung nach Ladepunktart (6.13) |
 | `dash_ladepunkt_rang` | aus `dim_ladepunkt` | `dash_ladepunkt_rang.parquet` | Dashboard A: Top 10 Betreiber, Datenanbieter und Betreiber je Datenanbieter nach Anzahl bzw. Ladeleistung (6.13) |
-| `dash_ladepunkt_kreis` | aus `dim_ladepunkt` | `dash_ladepunkt_kreis.parquet` | Dashboard A, Karte: Anzahl und Ladeleistung je Kreis (6.13) |
+| `dash_ladepunkt_kreis` | aus `dim_ladepunkt` | `dash_ladepunkt_kreis.parquet` | Dashboard A, Karte: Anzahl und Ladeleistung je Kreis, absolut und je 10.000 Einwohner (6.13) |
 | `dash_status` | aus `dim_ladepunkt`, `agg_tag_ladepunkt` | `dash_status.parquet` | Dashboard B im Langformat: Ø Zeit je Status je Ladepunkt-Tag und Ø Ladepunkte in Betrieb, gesamt, je Monat und Tag, 24 h, Tag (6–18 Uhr) oder Nacht (18–6 Uhr) (6.13) |
 
 Zwischenstände (nicht im Abgleich zum Laptop): `db/_dbt/` – Arbeits-DB `gold.duckdb` (alle Modelle, auch die
@@ -831,12 +831,15 @@ und Anzeige im Dashboard-Ordner (`specs_views.md`, `specs_dashboard.md`, nicht i
 |---|---|
 | `dash_ladepunkt` | `datenstand` (`aktuell`, `MM-JJJJ`), `stichtag`, `anzeige` (`KPI`, `nach Ladepunktart`), `ladepunktart` (bei KPI der Filter: `Gesamt`, `NLP`, `SLP`, `HPC`), `kennzahl` (KPI: `Ladepunkte`, `Ladestationen`, `Ladestandorte`, `Ladeleistung`, `Ladeleistung je Ladepunkt`; sonst `Anzahl`, `Ladeleistung`), `metrik` (`absolut`, `anteilig`), `einheit`, `wert`, `datenstand_sort`, `ladepunktart_sort`, `stand` (Gold-Lauf, Ortszeit) |
 | `dash_ladepunkt_rang` | `datenstand`, `ladepunktart` (Filter), `gruppe` (`Betreiber`, `Datenanbieter`, `Betreiber je Datenanbieter`), `datenanbieter` (nur bei `Betreiber je Datenanbieter`), `name`, `rang` (1–10), `kennzahl`, `metrik`, `einheit`, `wert`, `ladepunktart_sort` |
-| `dash_ladepunkt_kreis` | `datenstand`, `ladepunktart` (Filter), `kreis_id`, `kreis`, `bundesland`, `kennzahl` (`Anzahl`, `Ladeleistung`), `einheit`, `wert` (alle 400 Kreise, ohne Ladepunkt 0), `ladepunktart_sort` |
+| `dash_ladepunkt_kreis` | `datenstand`, `ladepunktart` (Filter), `kreis_id`, `kreis`, `bundesland`, `einwohner`, `einwohner_stichtag`, `kennzahl` (`Anzahl`, `Ladeleistung`), `metrik` (`absolut`, `je 10.000 Einwohner`), `einheit`, `wert` (alle 400 Kreise, ohne Ladepunkt 0), `ladepunktart_sort` |
 | `dash_status` | `zeitraum` (`Gesamt`, `Monat`, `Tag`), `monat` (`MM-JJJJ`, bei Gesamt leer), `datum`, `tageszeit` (`24 h`, `Tag (6–18 Uhr)`, `Nacht (18–6 Uhr)`), `ladepunktart`, `status` (`in Betrieb`, `frei`, `belegt`, `außer Betrieb`, `unbekannt`), `metrik`, `einheit`, `wert`, `monat_abgeschlossen`, `monat_beginn`, `tageszeit_sort`, `ladepunktart_sort`, `status_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
 
 - Basis von A ist das Zwischenmodell `int_dash_bestand` (eine Zeile je Datenstand und Ladepunkt, kein Export).
   Datenanbieter = Stammquelle des Ladepunkts (`quelle`), Anzeigename aus `etl/ref/datenanbieter.csv` (von Hand
   gepflegt; fehlt ein Eintrag, steht `quelle`). Kreis aus `dim_ladepunkt.kreis_id`.
+- Einwohner je Kreis aus `etl/ref/einwohner_nuts3_de.csv` (Eurostat `demo_r_pjanaggr3`, Stichtag 1. Januar; neu
+  erzeugen mit `etl/ref/make_einwohner_ref.py`, sobald Eurostat ein neues Jahr für alle Kreise hat). Alle Monatsstände
+  rechnen mit demselben Stichtag.
 
 - `dash_status` beginnt am Tag `dashboard_ab` (dbt-Variable, 30.11.2026; der 29.11. ist nur teilweise erfasst) und
   enthält nur abgeschlossene Tage. Ladepunkte im Bestand ohne Statusdaten zählen als `unbekannt`.

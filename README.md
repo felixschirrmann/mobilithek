@@ -125,5 +125,7 @@ GROUP BY ALL ORDER BY ladevorgaenge DESC;
 - Code: MIT-Lizenz (siehe `LICENSE`).
 - Kreis- und Landesgrenzen in `etl/ref/`: abgeleitet aus Eurostat GISCO, NUTS 2024 (1:1 Mio.).
   © EuroGeographics bezüglich der Verwaltungsgrenzen.
+- Einwohner je Kreis in `etl/ref/einwohner_nuts3_de.csv`: Eurostat, Datensatz `demo_r_pjanaggr3` (Bevölkerung am
+  1. Januar nach NUTS-3-Regionen), © Europäische Union; erzeugt mit `etl/ref/make_einwohner_ref.py`.
 - Ladedaten: Mobilithek (Datenangebote der jeweiligen Betreiber). Die Daten selbst sind nicht Teil dieses
   Repositorys; es gelten die Nutzungsbedingungen der einzelnen Angebote.

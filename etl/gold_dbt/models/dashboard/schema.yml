@@ -41,10 +41,21 @@ models:
 
   - name: dash_ladepunkt_kreis
     description: >
-      Dashboard A, Karte: Anzahl Ladepunkte und Ladeleistung je Kreis (NUTS 3), je Datenstand und Filter Ladepunktart.
-    meta: {export: dash_ladepunkt_kreis.parquet, order_by: "datenstand, ladepunktart_sort, kennzahl, kreis_id"}
+      Dashboard A, Karte: Anzahl Ladepunkte und Ladeleistung je Kreis (NUTS 3), je Datenstand und Filter Ladepunktart,
+      absolut oder je 10.000 Einwohner (Eurostat demo_r_pjanaggr3, etl/ref/einwohner_nuts3_de.csv).
+    meta: {export: dash_ladepunkt_kreis.parquet, order_by: "datenstand, ladepunktart_sort, kennzahl, metrik, kreis_id"}
     columns:
       - name: kreis_id
+        data_tests: [not_null]
+      - name: einwohner
+        description: Einwohner des Kreises am Stichtag der Referenzdatei (jeder Kreis braucht einen Wert).
+        data_tests: [not_null]
+      - name: metrik
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['absolut', 'je 10.000 Einwohner']
+      - name: wert
         data_tests: [not_null]
 
   - name: dash_status
