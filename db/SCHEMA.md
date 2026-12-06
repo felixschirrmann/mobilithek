@@ -509,7 +509,8 @@ der Nennleistungen zu hoch. `dim_ladepunkt.max_power_kw_wirksam` begrenzt deshal
   Leistungsangabe. Gerechnet je Angebot und Säule der Stammquelle, jüngste Fassung (keine Historie wie bei allen
   Stammdaten).
 - Ladepunkt-Kategorie (4.6) und Ladepunktart im Dashboard richten sich weiter nach der **Nennleistung**
-  `max_power_kw`; die Dashboard-Tabellen `dash_ladepunkt*` summieren die wirksame Leistung.
+  `max_power_kw`. Das Dashboard nutzt `max_power_kw_wirksam` nicht (Entscheidung 6.12.2026 abends: überall
+  Nennleistung, dazu die stationsbasierte Ladeleistung als eigene Kachel); die Spalte bleibt für Auswertungen.
 
 Stand 6.12.2026 (gemeldete Ladepunkte): 26.190 Ladepunkte an 10.016 Säulen begrenzt, v. a. enbwmobility (11.737 LP,
 −1.086 MW), tesla (4.025 LP, −935 MW: 250 kW je Säule mit 8–20 Ladepunkten à 250 kW; Regel bewusst ohne Ausnahme),
@@ -518,7 +519,7 @@ ewe (−273 MW), monta (−169 MW), eco_movement (−130 MW). Ladeleistung gesam
 
 **Stationsbasiert, ohne Plausibilitätsprüfung** (`dim_ladepunkt.max_power_kw_station`, eigener KPI
 `Ladeleistung stationsbasiert` in Dashboard A seit 6.12.2026, immer für alle Ladepunkte – der Filter Ladepunktart
-wirkt darauf nicht; KPI `Ladeleistung`, Ring, Karte und Top 10 bleiben wirksam): `max_power_kw × Gesamtleistung / Summe der Ladepunkte`, sobald die Säule eine
+wirkt darauf nicht; KPI `Ladeleistung`, Ring, Karte und Top 10 rechnen mit der Nennleistung): `max_power_kw × Gesamtleistung / Summe der Ladepunkte`, sobald die Säule eine
 Gesamtleistung > 0 meldet, sonst `max_power_kw`; Summe je Säule = gemeldete Gesamtleistung. Einheitenfehler und
 aufaddierte Werte gehen so ein, wie gemeldet. Stand 6.12.2026: gesamt 10.666 MW (HPC 7.719, SLP 1.221, NLP 1.726),
 v. a. eround 1.446 → 257 MW (Einheitenfehler), vaylens 422 → 312 MW, eco_movement 6.184 → 5.831 MW gegenüber wirksam.
@@ -545,7 +546,7 @@ v. a. eround 1.446 → 257 MW (Einheitenfehler), vaylens 422 → 312 MW, eco_mov
 | 14 | Private Ladepunkte | ✅ `zugang_hinweis` aus dem Standortnamen, zum Filtern in jeder Tabelle (4.10) |
 | 15 | `usage_type` | ✅ nicht in 3_gold (nur `electricVehicle` oder leer); bleibt in 2_silver |
 | 16 | Gesamtstände | ✅ erkennen; fehlende Ladepunkte werden `nicht_gemeldet`, Feed-Qualität in `dim_abo` (4.11) |
-| 17 | Ladeleistung | ✅ Nennleistung je Ladepunkt, anteilig begrenzt auf eine plausible Gesamtleistung der Säule (`max_power_kw_wirksam`, 4.12); ersetzt am 6.12.2026 die rein ladepunktbasierte Summe |
+| 17 | Ladeleistung | ✅ Dashboard: Summe der Nennleistung je Ladepunkt; zusätzlich Kachel mit der von den Säulen gemeldeten Gesamtleistung (`max_power_kw_station`, ungeprüft). Begrenzte Leistung `max_power_kw_wirksam` nur in Gold (4.12) |
 
 ---
 
@@ -869,8 +870,8 @@ und Anzeige im Dashboard-Ordner (`specs_views.md`, `specs_dashboard.md`, nicht i
 | `dash_status_stunde` | `tage` (`alle Tage`, `Mo–Fr`, `Sa–So`, `Montag` … `Sonntag`), `tage_sort`, `stunde` (0–23, Ortszeit), `ladepunktart`, `status` (`frei`, `belegt`, `außer Betrieb`, `unbekannt`), `einheit` (`%`), `wert`, `n_tage`, `ladepunktart_sort`, `status_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
 
 - Basis von A ist das Zwischenmodell `int_dash_bestand` (eine Zeile je Datenstand und Ladepunkt, kein Export).
-  Ladeleistung = `dim_ladepunkt.max_power_kw_wirksam` (4.12), KPI Ladeleistung = `max_power_kw_station`
-  (stationsbasiert, ungeprüft), Ladepunktart nach Nennleistung.
+  Ladeleistung und Ladepunktart nach Nennleistung `max_power_kw`; KPI `Ladeleistung stationsbasiert` =
+  `max_power_kw_station` (ungeprüft, 4.12).
   Datenanbieter = Stammquelle des Ladepunkts (`quelle`), Anzeigename aus `etl/ref/datenanbieter.csv` (von Hand
   gepflegt; fehlt ein Eintrag, steht `quelle`). Kreis aus `dim_ladepunkt.kreis_id`.
 - Einwohner je Kreis aus `etl/ref/einwohner_nuts3_de.csv` (Eurostat `demo_r_pjanaggr3`, Stichtag 1. Januar; neu
