@@ -594,6 +594,7 @@ je realem Ladepunkt ohne Dubletten.
 | `dash_ladepunkt_rang` | aus `dim_ladepunkt` | `dash_ladepunkt_rang.parquet` | Dashboard A: Top 10 Betreiber, Datenanbieter und Betreiber je Datenanbieter nach Anzahl bzw. Ladeleistung (6.13) |
 | `dash_ladepunkt_kreis` | aus `dim_ladepunkt` | `dash_ladepunkt_kreis.parquet` | Dashboard A, Karte: Anzahl und Ladeleistung je Kreis, absolut und je 10.000 Einwohner (6.13) |
 | `dash_status` | aus `dim_ladepunkt`, `agg_tag_ladepunkt` | `dash_status.parquet` | Dashboard B im Langformat: Ø Zeit je Status je Ladepunkt-Tag und Ø Ladepunkte in Betrieb, gesamt, je Monat und Tag, 24 h, Tag (6–18 Uhr) oder Nacht (18–6 Uhr) (6.13) |
+| `dash_status_gruppe` | aus `dim_ladepunkt`, `agg_tag_ladepunkt`, `dash_ladepunkt_rang` | `dash_status_gruppe.parquet` | Dashboard B: wie `dash_status` je Bundesland, Kreis und Betreiber, nur Zeitraum Gesamt (6.13) |
 | `dash_status_stunde` | aus `agg_stunde` | `dash_status_stunde.parquet` | Dashboard B, Tagesverlauf: Anteil je Status an der erfassten Statuszeit je Stunde, für alle Tage, Mo–Fr, Sa–So und je Wochentag (6.13) |
 
 Zwischenstände (nicht im Abgleich zum Laptop): `db/_dbt/` – Arbeits-DB `gold.duckdb` (alle Modelle, auch die
@@ -854,7 +855,7 @@ Schlüssel: alle Spalten bis `zugang_hinweis`. Preis je realem Ladepunkt zum Sti
 | preisaenderungen | INTEGER | echte Preisänderungen (`fct_preis.ist_aenderung`) mit Beginn im Monat | abgeleitet |
 | kwh_median_aenderung | DOUBLE | Änderung des kWh-Medians gegenüber dem Vormonat derselben Gruppe | abgeleitet |
 
-### 6.13 `dash_ladepunkt`, `dash_ladepunkt_rang`, `dash_ladepunkt_kreis`, `dash_status`, `dash_status_stunde` – fertig gerechnet für das Dashboard
+### 6.13 `dash_ladepunkt`, `dash_ladepunkt_rang`, `dash_ladepunkt_kreis`, `dash_status`, `dash_status_gruppe`, `dash_status_stunde` – fertig gerechnet für das Dashboard
 Langformat: jede Kombination der Dashboard-Filter ist eine Zeile mit fertigem `wert`; das Dashboard filtert nur.
 Modelle in `etl/gold_dbt/models/dashboard/`, bei jedem Gold-Lauf neu (Tag `nach_tagesweise`). Ladepunktart: NLP bis
 22 kW, SLP über 22 bis 149 kW, HPC ab 150 kW, `unbekannt` ohne Leistungsangabe (Makro `ladepunktart`). Rechenregeln
@@ -867,6 +868,7 @@ und Anzeige im Dashboard-Ordner (`specs_views.md`, `specs_dashboard.md`, nicht i
 | `dash_ladepunkt_rang` | `datenstand`, `ladepunktart` (Filter), `gruppe` (`Betreiber`, `Datenanbieter`, `Betreiber je Datenanbieter`), `datenanbieter` (nur bei `Betreiber je Datenanbieter`), `name`, `rang` (1–10), `kennzahl`, `metrik`, `einheit`, `wert`, `ladepunktart_sort` |
 | `dash_ladepunkt_kreis` | `datenstand`, `ladepunktart` (Filter), `kreis_id`, `kreis`, `bundesland`, `einwohner`, `einwohner_stichtag`, `kennzahl` (`Anzahl`, `Ladeleistung`), `metrik` (`absolut`, `je 10.000 Einwohner`), `einheit`, `wert` (alle 400 Kreise, ohne Ladepunkt 0), `ladepunktart_sort` |
 | `dash_status` | `zeitraum` (`Gesamt`, `Monat`, `Tag`), `monat` (`MM-JJJJ`, bei Gesamt leer), `datum`, `tageszeit` (`24 h`, `Tag (6–18 Uhr)`, `Nacht (18–6 Uhr)`), `ladepunktart`, `status` (`in Betrieb`, `frei`, `belegt`, `außer Betrieb`, `unbekannt`), `metrik`, `einheit`, `wert`, `monat_abgeschlossen`, `monat_beginn`, `tageszeit_sort`, `ladepunktart_sort`, `status_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
+| `dash_status_gruppe` | `gruppe` (`Bundesland`, `Kreis`, `Betreiber`), `id` (NUTS-Code, bei Betreiber leer), `name`, `bundesland` (bei Bundesland und Kreis), `rang_anzahl`, `rang_leistung` (nur Betreiber, 1–10), `tageszeit`, `ladepunktart`, `status`, `metrik`, `einheit`, `wert`, `bestand` (Ø Ladepunkte je Tag), `ladepunktart_sort`, `tageszeit_sort`, `status_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
 | `dash_status_stunde` | `tage` (`alle Tage`, `Mo–Fr`, `Sa–So`, `Montag` … `Sonntag`), `tage_sort`, `stunde` (0–23, Ortszeit), `ladepunktart`, `status` (`frei`, `belegt`, `außer Betrieb`, `unbekannt`), `einheit` (`%`), `wert`, `n_tage`, `ladepunktart_sort`, `status_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
 
 - Basis von A ist das Zwischenmodell `int_dash_bestand` (eine Zeile je Datenstand und Ladepunkt, kein Export).
@@ -884,6 +886,11 @@ und Anzeige im Dashboard-Ordner (`specs_views.md`, `specs_dashboard.md`, nicht i
   Anzahl Tage; anteilig geteilt durch den Ø Bestand.
 - Nacht = 0–6 und 18–24 Uhr desselben Kalendertags, gerechnet als ganzer Tag minus 6–18 Uhr (an Tagen mit
   Zeitumstellung 11 bzw. 13 h).
+- `dash_status_gruppe`: Rechnung wie `dash_status` (gemeinsame Basis `int_dash_status_lt`, nicht gespeichert), nur
+  Zeitraum Gesamt. Betreiber einzeln: Top 10 nach Anzahl Ladepunkte und Top 10 nach Ladeleistung
+  (`dash_ladepunkt_rang`, `aktuell`, `Gesamt`), der Rest als `übrige Betreiber`. Region und Betreiber ohne Historie.
+  Ohne Region: `ohne Angabe` (bei `Kreis` je Bundesland eine Zeile). `in Betrieb` absolut teilt durch alle Tage, die
+  Summe über eine Gruppe ergibt den Gesamtwert; sonst ergibt das mit `bestand` gewichtete Mittel den Gesamtwert.
 - `dash_status_stunde`: dieselben Tage wie `dash_status`, aber nur Statusquellen. `wert` = Sekunden der Kategorie /
   erfasste Sekunden (alle vier Kategorien) in %, über alle Tage der Gruppe zusammengezählt; Ladepunkte ohne
   Statusdaten zählen nicht mit. Feiertage zählen wie ihr Wochentag.

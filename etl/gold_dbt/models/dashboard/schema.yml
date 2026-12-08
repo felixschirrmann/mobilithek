@@ -100,3 +100,26 @@ models:
         data_tests: [not_null]
       - name: ladepunktart_sort
         data_tests: [not_null]
+
+  - name: dash_status_gruppe
+    description: >
+      Dashboard B: Zeit je Statuskategorie und Ø Ladepunkte in Betrieb wie dash_status, je Bundesland, Kreis und
+      Betreiber (Top 10 nach Anzahl bzw. Ladeleistung, Rest als 'übrige Betreiber'); nur Zeitraum Gesamt.
+    meta: {export: dash_status_gruppe.parquet, order_by: "gruppe, name, id, bundesland, tageszeit_sort, ladepunktart_sort, status_sort, metrik"}
+    columns:
+      - name: gruppe
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Bundesland', 'Kreis', 'Betreiber']
+      - name: name
+        data_tests: [not_null]
+      - name: tageszeit
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['24 h', 'Tag (6–18 Uhr)', 'Nacht (18–6 Uhr)']
+      - name: wert
+        data_tests: [not_null]
+      - name: bestand
+        data_tests: [not_null]

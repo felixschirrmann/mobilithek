@@ -2,6 +2,8 @@
 -- Kreise = KPI Ladepunkte (höchstens 1 % ohne Kreis); je 10.000 Einwohner × Einwohner = absolut.
 -- B: die vier Status ergeben 100 % bzw. die Länge der Tageszeit (Tag 12 h; 24 h und Nacht an Tagen mit Zeitumstellung ± 1 h);
 -- Tagesverlauf (dash_status_stunde): je Gruppe, Stunde und Ladepunktart 100 %.
+-- B je Bundesland, Kreis, Betreiber (dash_status_gruppe): mit bestand gewichtet = Gesamtwert aus dash_status
+-- ('in Betrieb' absolut: Summe = Gesamtwert); je Eintrag ergeben die vier Status 100 % bzw. die Länge der Tageszeit.
 -- A: KPI Ladeleistung stationsbasiert in allen vier Filterwerten gleich.
 {{ config(tags=['nach_tagesweise']) }}
 WITH a AS (
@@ -45,6 +47,27 @@ st AS (
     SELECT tage || ' ' || stunde || ' ' || ladepunktart AS was, sum(wert) AS teile
     FROM {{ ref('dash_status_stunde') }}
     GROUP BY tage, stunde, ladepunktart
+),
+gg AS (   -- dash_status_gruppe zusammengefasst
+    SELECT gruppe, tageszeit, ladepunktart, status, metrik,
+           CASE WHEN status = 'in Betrieb' AND metrik = 'absolut' THEN sum(wert)
+                ELSE sum(wert * bestand) / sum(bestand) END AS wert
+    FROM {{ ref('dash_status_gruppe') }}
+    GROUP BY gruppe, tageszeit, ladepunktart, status, metrik
+),
+gs AS (   -- Soll: jede Gruppe muss jede Gesamtzeile treffen
+    SELECT x.gruppe, d.tageszeit, d.ladepunktart, d.status, d.metrik, d.wert
+    FROM {{ ref('dash_status') }} d
+    CROSS JOIN (VALUES ('Bundesland'), ('Kreis'), ('Betreiber')) x(gruppe)
+    WHERE d.zeitraum = 'Gesamt'
+),
+ge AS (
+    SELECT gruppe, coalesce(id, '') AS id, name, coalesce(bundesland, '') AS bundesland, tageszeit, ladepunktart, metrik, sum(wert) AS teile,
+           CASE WHEN metrik = 'anteilig' THEN 100 WHEN tageszeit = '24 h' THEN 24 ELSE 12 END AS ganzes,
+           CASE WHEN metrik = 'absolut' AND tageszeit <> 'Tag (6–18 Uhr)' THEN 1.0001 ELSE 1e-6 END AS toleranz
+    FROM {{ ref('dash_status_gruppe') }}
+    WHERE status <> 'in Betrieb'
+    GROUP BY gruppe, coalesce(id, ''), name, coalesce(bundesland, ''), tageszeit, ladepunktart, metrik
 )
 SELECT 'A' AS tabelle, was, teile - ganzes AS diff
 FROM a WHERE abs(teile - ganzes) > 1e-9 * greatest(1, abs(ganzes))   -- Rundung bei großen Summen
@@ -60,3 +83,10 @@ UNION ALL
 SELECT 'B Stunde', was, teile - 100 FROM st WHERE abs(teile - 100) > 1e-6
 UNION ALL
 SELECT 'A stationsbasiert', was, diff FROM sb WHERE diff > 1e-6 OR n <> 4
+UNION ALL
+SELECT 'B Gruppe gesamt', concat_ws(' ', gruppe, tageszeit, ladepunktart, status, metrik), g.wert - s.wert
+FROM gs s FULL JOIN gg g USING (gruppe, tageszeit, ladepunktart, status, metrik)
+WHERE g.wert IS NULL OR s.wert IS NULL OR abs(g.wert - s.wert) > 1e-6 * greatest(1, abs(s.wert))
+UNION ALL
+SELECT 'B Gruppe Teile', concat_ws(' ', gruppe, id, name, bundesland, tageszeit, ladepunktart, metrik), teile - ganzes
+FROM ge WHERE abs(teile - ganzes) > toleranz
