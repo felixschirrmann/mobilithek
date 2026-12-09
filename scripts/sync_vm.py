@@ -2,6 +2,8 @@
 
     .venv\\Scripts\\python scripts\\sync_vm.py      (läuft als geplante Aufgabe "Mobilithek-Sync")
 
+Exit-Code 2: Sync ist gelaufen, aber 3_gold auf der VM ist älter als 2 h (Parser steht) -> Meldung + sync.log ERROR.
+
 Ziel-VM: Umgebungsvariable MOBILITHEK_VM oder Datei config/vm_host.txt (z. B. "ubuntu@1.2.3.4", nicht im Repo).
 
 - db/1_bronze/archiv:      Tagesarchive (je Abo und abgeschlossenem UTC-Tag eine tar-Datei, vm/tagesarchiv.py)
@@ -46,16 +48,17 @@ def ssh(cmd: str, **kw):
     return subprocess.run(SSH + [cmd], check=True, creationflags=NO_WINDOW, **kw)
 
 
-def remote_listing() -> tuple[str, dict[str, tuple[int, float]]]:
-    out = ssh(f"cd {REMOTE_DB}/.. && systemctl is-active mobilithek-parser.service; "
+def remote_listing() -> tuple[str, float, dict[str, tuple[int, float]]]:
+    """Dienststand des Parsers, Uhrzeit der VM (Unix) und Dateiliste."""
+    out = ssh(f"cd {REMOTE_DB}/.. && systemctl is-active mobilithek-parser.service; date +%s; "
               ".venv/bin/python vm/liste_fuer_abgleich.py",
               capture_output=True, text=True).stdout.splitlines()
     files = {}
-    for line in out[1:]:
+    for line in out[2:]:
         p, s, t = line.split("\t")
         if not p.endswith(".tmp"):  # Zwischendateien des Parsers
             files[p] = (int(s), float(t))
-    return out[0].strip(), files
+    return out[0].strip(), float(out[1]), files
 
 
 def fetch_tar(paths: list[str]) -> int:
@@ -121,6 +124,38 @@ def schema_zahlen() -> None:
         log.warning("SCHEMA.md-Abdeckung fehlgeschlagen: %s", r.stderr.strip()[-500:])
 
 
+GOLD_MAX_ALTER = 2 * 3600  # Gold älter als 2 h: Parser steht vermutlich (Lauf alle 15 min)
+WARN_ABSTAND = 2 * 3600    # Windows-Meldung höchstens alle 2 h wiederholen
+
+
+def gold_pruefen(remote: dict[str, tuple[int, float]], vm_jetzt: float) -> bool:
+    """Warnen, wenn 3_gold auf der VM veraltet ist (jeder erfolgreiche Parser-Lauf schreibt die Tabellen neu).
+
+    sync.log (ERROR), Windows-Meldung und True als Ergebnis (-> Exit-Code 2)."""
+    stand = max((t for p, (_, t) in remote.items() if p.startswith("3_gold/") and p.endswith(".parquet")), default=0.0)
+    alter = vm_jetzt - stand
+    if stand and alter <= GOLD_MAX_ALTER:
+        return False
+    text = ("3_gold auf der VM ist leer" if not stand else
+            f"3_gold auf der VM ist {alter / 3600:.1f} h alt (Stand {time.strftime('%d.%m. %H:%M', time.localtime(stand))})")
+    text += ": Parser-Timer prüfen (systemctl is-active mobilithek-parser.timer, tail logs/parser.log)"
+    log.error(text)
+    print("WARNUNG:", text)
+    marke = BASE / "logs" / "gold_warnung.zeit"
+    if not marke.exists() or time.time() - marke.stat().st_mtime > WARN_ABSTAND:
+        marke.write_text(text, encoding="utf-8")
+        ps = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
+              "$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Warning;"
+              "$n.Visible=$true;$n.ShowBalloonTip(15000,'Mobilithek',$env:MOBILITHEK_MELDUNG,'Warning');"
+              "Start-Sleep 16;$n.Dispose()")
+        try:
+            subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
+                             env={**os.environ, "MOBILITHEK_MELDUNG": text}, creationflags=NO_WINDOW)
+        except OSError as e:
+            log.warning("Windows-Meldung nicht möglich: %s", e)
+    return True
+
+
 def main() -> int:
     (BASE / "logs").mkdir(exist_ok=True)
     logging.basicConfig(filename=BASE / "logs" / "sync.log", level=logging.INFO, encoding="utf-8",
@@ -131,12 +166,13 @@ def main() -> int:
     t0 = time.monotonic()
     t_liste = int(time.time())  # alles, was die VM bis hierhin hatte, liegt nach diesem Lauf auch auf dem Laptop
     try:
-        parser_state, remote = remote_listing()
+        parser_state, vm_jetzt, remote = remote_listing()
     except Exception as e:  # Laptop offline o. ä. -> nächster Lauf
         log.warning("VM nicht erreichbar: %s", e)
         print("VM nicht erreichbar:", e)
         return 1
     mirror = parser_state not in ("active", "activating")
+    gold_alt = gold_pruefen(remote, vm_jetzt)
 
     get, tails, removed = [], [], 0
     for p, (size, mtime) in remote.items():
@@ -202,7 +238,7 @@ def main() -> int:
            f"{'' if mirror else ' (Tabellen übersprungen: Parser läuft)'}, {time.monotonic() - t0:.0f}s")
     log.info(msg)
     print(msg)
-    return 0
+    return 2 if gold_alt else 0
 
 
 if __name__ == "__main__":
