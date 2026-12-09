@@ -7,7 +7,7 @@ Grundlage: Bestandsaufnahme aller bisher gelieferten Rohdaten
 - dynamisch: 38 Betreiber, 7.354 Pakete, rund 528.000 Statusmeldungen (ca. 1 Stunde)
 - noch ohne Daten: evry (dyn/stat), k_u_l_rudnick_stat, parklade (HTTP 404), 17 beantragte Abos
 
-Legende: ✅ in echten Daten belegt (Zahl = Angebote, die das Feld füllen / Angebote mit Daten dieser Art; Abschnitt 3: Stand 6.12.2026, 44 Angebote mit Stammdaten, 39 mit dyn-Daten; täglich neu berechnet von `scripts/abdeckung_schema.py`) · ⚠️ Annahme · ❓ Entscheidung offen
+Legende: ✅ in echten Daten belegt (Zahl = Angebote, die das Feld füllen / Angebote mit Daten dieser Art; Abschnitt 3: Stand 9.12.2026, 44 Angebote mit Stammdaten, 39 mit dyn-Daten; täglich neu berechnet von `scripts/abdeckung_schema.py`) · ⚠️ Annahme · ❓ Entscheidung offen
 
 ---
 
@@ -147,19 +147,19 @@ Duplikatschlüssel: (`betreiber`, `point_id`, `rate_id`, `rate_last_updated`, `p
 | Spalte | Typ | Quelle (energyRate / energyRateUpdate …) | |
 |---|---|---|---|
 | quelle | VARCHAR | `stat` oder `dyn` | |
-| point_id | VARCHAR | Ladepunkt (bei Säulen-Tarif: jeder Ladepunkt der Säule) | ✅ stat 40/44 · dyn 13/39 |
-| rate_id | VARCHAR | idG / energyRateReference.idG | ✅ stat 40/44 · dyn 13/39 |
-| rate_last_updated | TIMESTAMPTZ | lastUpdated | ✅ stat 40/44 · dyn 13/39 |
+| point_id | VARCHAR | Ladepunkt (bei Säulen-Tarif: jeder Ladepunkt der Säule) | ✅ stat 40/44 · dyn 14/39 |
+| rate_id | VARCHAR | idG / energyRateReference.idG | ✅ stat 40/44 · dyn 14/39 |
+| rate_last_updated | TIMESTAMPTZ | lastUpdated | ✅ stat 40/44 · dyn 14/39 |
 | rate_name | VARCHAR | rateName | ✅ stat 10/44 · dyn 0/39 |
 | rate_policy | VARCHAR | ratePolicy (z. B. adHoc) | ✅ stat 40/44 · dyn 0/39 |
 | currency | VARCHAR | applicableCurrency | ✅ stat 40/44 · dyn 0/39 |
-| price_type | VARCHAR | priceType: pricePerKWh · pricePerMinute · basePrice · flatRate · other | ✅ stat 40/44 · dyn 13/39 |
-| value | DECIMAL(10,4) | value | ✅ stat 40/44 · dyn 13/39 |
-| tax_included | BOOLEAN | taxIncluded | ✅ stat 38/44 · dyn 13/39 |
-| tax_rate | DECIMAL(5,2) | taxRate | ✅ stat 35/44 · dyn 11/39 |
-| from_minute, to_minute | INTEGER | timeBasedApplicability (z. B. Minutenpreis ab Minute 240) | ✅ stat 26 / 6 von 44 · dyn 7 / 2 von 39 |
-| price_cap | DECIMAL(10,4) | priceCap | ✅ stat 16/44 · dyn 3/39 |
-| valid_from, valid_to | TIMESTAMPTZ | overallPeriod.overallStartTime/EndTime | ✅ stat 23 / 8 von 44 · dyn 2 / 1 von 39 |
+| price_type | VARCHAR | priceType: pricePerKWh · pricePerMinute · basePrice · flatRate · other | ✅ stat 40/44 · dyn 14/39 |
+| value | DECIMAL(10,4) | value | ✅ stat 40/44 · dyn 14/39 |
+| tax_included | BOOLEAN | taxIncluded | ✅ stat 38/44 · dyn 14/39 |
+| tax_rate | DECIMAL(5,2) | taxRate | ✅ stat 35/44 · dyn 12/39 |
+| from_minute, to_minute | INTEGER | timeBasedApplicability (z. B. Minutenpreis ab Minute 240) | ✅ stat 26 / 6 von 44 · dyn 8 / 3 von 39 |
+| price_cap | DECIMAL(10,4) | priceCap | ✅ stat 16/44 · dyn 4/39 |
+| valid_from, valid_to | TIMESTAMPTZ | overallPeriod.overallStartTime/EndTime | ✅ stat 23 / 8 von 44 · dyn 3 / 1 von 39 |
 | time_from, time_to | TIME | recurringTimePeriodOfDay | ✅ stat 19/44 · dyn 1/39 |
 | days | VARCHAR | applicableDay, kommagetrennt | ✅ stat 3/44 · dyn 1/39 |
 | payment_means | VARCHAR | payment.paymentMeans, kommagetrennt | ✅ stat 26/44 · dyn 0/39 |
