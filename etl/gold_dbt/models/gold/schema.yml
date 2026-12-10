@@ -235,11 +235,11 @@ models:
       - name: n_ueberbrueckt
         description: Anzahl überbrückter kurzer Unterbrechungen.
       - name: grund
-        description: Warum unplausibel (zu_kurz, zu_lang, luecke) bzw. laeuft; leer = plausibel.
+        description: Warum unplausibel (zu_kurz, luecke) bzw. laeuft; leer = plausibel.
         data_tests:
           - accepted_values:
               arguments:
-                values: ['zu_kurz', 'zu_lang', 'luecke', 'laeuft']
+                values: ['zu_kurz', 'luecke', 'laeuft']
       - name: plausibel
         data_tests: [not_null]
       - name: preis_quelle

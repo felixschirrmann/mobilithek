@@ -16,8 +16,7 @@ vars:
   ok_http: "(200, 204, 304)"
   ladend: "('charging', 'occupied')"
   bruecke_s: 120            # kürzere Unterbrechungen eines Ladevorgangs werden überbrückt
-  min_s: 120                # plausible Dauer eines Ladevorgangs: von ...
-  max_s: 86400              # ... bis (s)
+  min_s: 120                # Mindestdauer eines Ladevorgangs (s)
   gesamtstand_max_h: 6.5     # Gesamtstand spätestens alle 6 h (AFIR-Profil 2.2), 30 min Spielraum
   dashboard_ab: "2026-11-30"  # erster Tag der Dashboard-Statuswerte (29.11. nur teilweise erfasst: Abostarts)
   # setzt build_gold_dbt.py je Lauf (macros/lauf.sql):

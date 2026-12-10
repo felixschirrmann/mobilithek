@@ -28,7 +28,8 @@ klassen(kennzahl, klasse, klasse_sort, von, bis) AS (VALUES
     ('Ladevorgangsdauer', 'unter 15 min', 1, 0, 15), ('Ladevorgangsdauer', '15–30 min', 2, 15, 30),
     ('Ladevorgangsdauer', '30–60 min', 3, 30, 60), ('Ladevorgangsdauer', '1–2 h', 4, 60, 120),
     ('Ladevorgangsdauer', '2–4 h', 5, 120, 240), ('Ladevorgangsdauer', '4–8 h', 6, 240, 480),
-    ('Ladevorgangsdauer', '8–12 h', 7, 480, 720), ('Ladevorgangsdauer', '12–24 h', 8, 720, 1e9)),
+    ('Ladevorgangsdauer', '8–12 h', 7, 480, 720), ('Ladevorgangsdauer', '12–24 h', 8, 720, 1440),
+    ('Ladevorgangsdauer', 'über 24 h', 9, 1440, 1e9)),
 einzel AS (
     SELECT 'Ladevorgänge' AS kennzahl, ladepunktart, CAST(n AS DOUBLE) AS x, count(*) AS anzahl FROM t GROUP BY ALL
     UNION ALL

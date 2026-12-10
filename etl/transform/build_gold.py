@@ -52,7 +52,7 @@ ALTE_NAMEN = ("abos.parquet", "abruf_luecken.parquet", "ladepunkt_master.parquet
 TZ = "Europe/Berlin"
 TAGE = 3                  # so viele Tage werden je Lauf neu gerechnet
 BRUECKE_S = 120           # kürzere Unterbrechungen eines Ladevorgangs werden überbrückt
-MIN_S, MAX_S = 120, 24 * 3600  # plausible Dauer eines Ladevorgangs
+MIN_S = 120  # Mindestdauer eines Ladevorgangs
 LUECKE_S = 3600           # Abruflücke ab dieser Länge -> Ladevorgang unplausibel
 LADEND = "('charging', 'occupied')"
 OK_HTTP = "(200, 204, 304)"
@@ -452,10 +452,8 @@ class Gold:
                    s.offen laeuft, s.beginn < ab.abostart beginn_vor_abostart,
                    coalesce(s.charging_s, 0) charging_s, coalesce(s.occupied_s, 0) occupied_s, s.n_ueberbrueckt,
                    s.status_werte, s.luecke_s,
-                   CASE WHEN s.offen AND epoch({ST} - s.beginn) > {MAX_S} THEN 'zu_lang'
-                        WHEN s.offen THEN 'laeuft'
+                   CASE WHEN s.offen THEN 'laeuft'
                         WHEN epoch(s.bis_max - s.beginn) < {MIN_S} THEN 'zu_kurz'
-                        WHEN epoch(s.bis_max - s.beginn) > {MAX_S} THEN 'zu_lang'
                         WHEN s.luecke_s > 0 THEN 'luecke' END grund
             FROM s JOIN abos ab USING (betreiber)""")
         self.q(f"""DELETE FROM lv WHERE datum < DATE '{days[0].isoformat()}' OR datum > DATE '{days[-1].isoformat()}'""")

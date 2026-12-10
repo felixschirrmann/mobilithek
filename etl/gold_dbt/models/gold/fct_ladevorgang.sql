@@ -1,6 +1,6 @@
 -- Ladevorgänge mit Beginn an den Tagen av_von..av_bis: zusammenhängende Folge charging/occupied,
 -- Unterbrechungen unter var('bruecke_s') überbrückt. Gelesen werden die Intervalle ab dem Vortag bis 2 Tage danach.
--- Plausibel, wenn abgeschlossen, Dauer zwischen min_s und max_s und keine Abruflücke; Preise zum Beginn.
+-- Plausibel, wenn abgeschlossen, Dauer mindestens min_s und keine Abruflücke; Preise zum Beginn.
 {{ config(materialized='incremental', incremental_strategy='append', tags=['tagesweise'],
           pre_hook="{{ tage_loeschen('av') }}") }}
 {%- set von, bis = var('av_von'), var('av_bis') %}
@@ -32,10 +32,8 @@ WITH pc AS (SELECT * RENAME (quelle AS betreiber) FROM {{ ref('fct_status_interv
                    s.offen AS laeuft, s.beginn < ab.abostart AS beginn_vor_abostart,
                    coalesce(s.charging_s, 0) AS charging_s, coalesce(s.occupied_s, 0) AS occupied_s, s.n_ueberbrueckt,
                    s.status_werte, s.luecke_s,
-                   CASE WHEN s.offen AND epoch({{ stand() }} - s.beginn) > {{ var('max_s') }} THEN 'zu_lang'
-                        WHEN s.offen THEN 'laeuft'
+                   CASE WHEN s.offen THEN 'laeuft'
                         WHEN epoch(s.bis_max - s.beginn) < {{ var('min_s') }} THEN 'zu_kurz'
-                        WHEN epoch(s.bis_max - s.beginn) > {{ var('max_s') }} THEN 'zu_lang'
                         WHEN s.luecke_s > 0 THEN 'luecke' END AS grund
             FROM s JOIN {{ ref('int_abo') }} ab USING (betreiber))
         WHERE datum BETWEEN DATE '{{ von }}' AND DATE '{{ bis }}'),

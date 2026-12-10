@@ -7,7 +7,7 @@ Grundlage: Bestandsaufnahme aller bisher gelieferten Rohdaten
 - dynamisch: 38 Betreiber, 7.354 Pakete, rund 528.000 Statusmeldungen (ca. 1 Stunde)
 - noch ohne Daten: evry (dyn/stat), k_u_l_rudnick_stat, parklade (HTTP 404), 17 beantragte Abos
 
-Legende: ✅ in echten Daten belegt (Zahl = Angebote, die das Feld füllen / Angebote mit Daten dieser Art; Abschnitt 3: Stand 9.12.2026, 44 Angebote mit Stammdaten, 39 mit dyn-Daten; täglich neu berechnet von `scripts/abdeckung_schema.py`) · ⚠️ Annahme · ❓ Entscheidung offen
+Legende: ✅ in echten Daten belegt (Zahl = Angebote, die das Feld füllen / Angebote mit Daten dieser Art; Abschnitt 3: Stand 10.12.2026, 44 Angebote mit Stammdaten, 39 mit dyn-Daten; täglich neu berechnet von `scripts/abdeckung_schema.py`) · ⚠️ Annahme · ❓ Entscheidung offen
 
 ---
 
@@ -324,9 +324,12 @@ ist meist nur ein Zwischenstatus (2/3 kürzer als 2 min). Deshalb:
    | `grund` | Bedeutung |
    |---|---|
    | `zu_kurz` | unter 2 min (Stecker rein und gleich wieder raus, Fehlmeldung) |
-   | `zu_lang` | über 24 h (Status hängt fest oder Dauerparker) |
    | `luecke` | Abruflücke > 60 min im Vorgang; Beginn oder Ende nicht sicher bekannt (4.5) |
-   | `laeuft` | noch nicht beendet (`ende` leer); offen und älter als 24 h → `zu_lang` |
+   | `laeuft` | noch nicht beendet (`ende` leer) |
+
+   Eine Höchstdauer gibt es nicht: Lange Meldungen werden so gezählt, wie der Betreiber sie liefert. Gelesen werden
+   die Statusabschnitte nur bis 2 Tage nach dem Beginn; längere Vorgänge können deshalb eine zu kurze Dauer haben
+   oder `laeuft` bleiben.
 
 5. **Beginn vor dem Abostart:** Beim ersten Abruf laden bereits Autos. Der echte Beginn aus `last_updated` bleibt
    erhalten, damit die Dauer stimmt (Kennzeichen `beginn_vor_abostart`); gezählt wird der Vorgang am Tag des
@@ -757,7 +760,7 @@ in 4.4 und 4.5; Preise zum Beginn nach 4.7.
 | n_ueberbrueckt | BIGINT | Anzahl überbrückter Unterbrechungen unter 2 Minuten | abgeleitet |
 | status_werte | VARCHAR | vorkommende Statuswerte, sortiert und kommagetrennt | dyn |
 | luecke_s | DOUBLE | Sekunden in Abruflücken | abgeleitet |
-| grund | VARCHAR | warum nicht gezählt: `zu_kurz` (< 2 min), `zu_lang` (> 24 h), `luecke`, `laeuft`; leer = plausibel | abgeleitet |
+| grund | VARCHAR | warum nicht gezählt: `zu_kurz` (< 2 min), `luecke`, `laeuft`; leer = plausibel | abgeleitet |
 | plausibel | BOOLEAN | zählt als Ladevorgang (`grund` leer) | abgeleitet |
 | preis_quelle | VARCHAR | Herkunft der Preise: `dyn` oder `stat`; leer ohne bekannten Preis | dyn / stat |
 | kwh_preis | DOUBLE | Preis je kWh zum Beginn, wie gemeldet | dyn / stat |
