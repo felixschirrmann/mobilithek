@@ -902,7 +902,21 @@ und Anzeige im Dashboard-Ordner (`specs_views.md`, `specs_dashboard.md`, nicht i
   erfasste Sekunden (alle vier Kategorien) in %, über alle Tage der Gruppe zusammengezählt; Ladepunkte ohne
   Statusdaten zählen nicht mit. Feiertage zählen wie ihr Wochentag.
 
-### 6.14 `agg_stunde` (dyn) – eine Zeile je Tag, Stunde, Kategorie und Zugangshinweis
+### 6.14 `dash_ladevorgang`, `dash_ladevorgang_region`, `dash_ladevorgang_betreiber` – Ladevorgänge im Dashboard
+Zeitraum Gesamt über alle abgeschlossenen Tage ab `dashboard_ab`, nur Statusquellen. Zwischenmodelle `int_dash_ladetag`
+(Ladepunkt-Tag mit `n_ladevorgaenge` aus 6.9) und `int_dash_ladevorgang` (plausible Zeilen aus 6.7), kein Export.
+Region, Betreiber und Ladepunktart aus `dim_ladepunkt`, ohne Historie.
+
+| Tabelle | Spalten |
+|---|---|
+| `dash_ladevorgang` | `anzeige` (`Wert`, `Verteilung`), `kennzahl` (`Ladevorgänge`, `Ladevorgangsdauer`), `ladepunktart` (`Gesamt`, `NLP`, `SLP`, `HPC`), `masz` (Wert: `Anzahl`, `Anteil`, `je Ladepunkt und Tag` bzw. `Median`, `Mittel` in Minuten; Verteilung: `absolut`, `anteilig`), `klasse`, `klasse_sort` (nur Verteilung), `wert`, `ladepunktart_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
+| `dash_ladevorgang_region` | `ebene` (`Deutschland`, `Bundesland`, `Kreis`), `id` (NUTS-Code, `DE`), `name`, `ladepunktart`, `n_ladevorgaenge`, `lp_tage`, `bestand` (Ø Ladepunkte mit Statusdaten je Tag), `je_lp_tag`, `dauer_median_min`, `dauer_mittel_min`, `ladepunktart_sort` |
+| `dash_ladevorgang_betreiber` | `betreiber`, `ladepunktart`, `rang_anzahl`, `rang_leistung` (Top 10 wie in A), `n_ladevorgaenge`, `lp_tage`, `je_lp_tag`, `dauer_median_min`, `dauer_mittel_min`, `anteil_status_pct` (Ladepunkt-Tage mit Statusdaten / (gemeldete Ladepunkte × Tage)), `ladepunktart_sort` |
+
+- Mediane lassen sich nicht zusammenfassen, deshalb stehen alle Gebietsebenen fertig in der Tabelle. Die Mindestgröße
+  der Karte (30 Ladepunkte mit Statusdaten je Tag) wendet die Seite an.
+
+### 6.15 `agg_stunde` (dyn) – eine Zeile je Tag, Stunde, Kategorie und Zugangshinweis
 Schlüssel: (`stunde_beginn`, `ladepunkt_kategorie`, `zugang_hinweis`). Eine Datei (klein, ~400 Zeilen je Tag). Nur
 Statusquellen (`ist_statusquelle`); Abschnitte aus 6.6 an vollen Stunden geteilt. Kategorie und Zugangshinweis der
 Stammquelle (wie `dim_ladepunkt`). Summe über die Stunden eines Tages = Sekunden je Kategorie der Statusquellen in 6.9.

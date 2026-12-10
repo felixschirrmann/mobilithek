@@ -5,6 +5,8 @@
 -- B je Bundesland, Kreis, Betreiber (dash_status_gruppe): mit bestand gewichtet = Gesamtwert aus dash_status
 -- ('in Betrieb' absolut: Summe = Gesamtwert); je Eintrag ergeben die vier Status 100 % bzw. die Länge der Tageszeit.
 -- A: KPI Ladeleistung stationsbasiert in allen vier Filterwerten gleich.
+-- C: Anzahl je Ladepunktart = Summe der Verteilung der Dauer; Verteilung der Ladepunkt-Tage anteilig 100 %;
+-- Deutschland in dash_ladevorgang_region = Gesamtwert aus dash_ladevorgang.
 {{ config(tags=['nach_tagesweise']) }}
 WITH a AS (
     SELECT datenstand || ' ' || kennzahl || ' ' || metrik AS was,
@@ -68,6 +70,26 @@ ge AS (
     FROM {{ ref('dash_status_gruppe') }}
     WHERE status <> 'in Betrieb'
     GROUP BY gruppe, coalesce(id, ''), name, coalesce(bundesland, ''), tageszeit, ladepunktart, metrik
+),
+lv AS (   -- Anzahl (aus agg_tag_ladepunkt) = Ladevorgänge der Dauer-Verteilung (aus fct_ladevorgang)
+    SELECT w.ladepunktart, w.wert AS ganzes,
+           (SELECT sum(x.wert) FROM {{ ref('dash_ladevorgang') }} x
+            WHERE x.anzeige = 'Verteilung' AND x.kennzahl = 'Ladevorgangsdauer' AND x.masz = 'absolut'
+              AND x.ladepunktart = w.ladepunktart) AS teile
+    FROM {{ ref('dash_ladevorgang') }} w
+    WHERE w.anzeige = 'Wert' AND w.kennzahl = 'Ladevorgänge' AND w.masz = 'Anzahl'
+),
+lva AS (
+    SELECT kennzahl || ' ' || ladepunktart AS was, sum(wert) AS teile
+    FROM {{ ref('dash_ladevorgang') }}
+    WHERE anzeige = 'Verteilung' AND masz = 'anteilig'
+    GROUP BY kennzahl, ladepunktart
+),
+lvd AS (
+    SELECT w.ladepunktart, w.wert AS ganzes, r.n_ladevorgaenge AS teile
+    FROM {{ ref('dash_ladevorgang') }} w
+    LEFT JOIN {{ ref('dash_ladevorgang_region') }} r ON r.ebene = 'Deutschland' AND r.ladepunktart = w.ladepunktart
+    WHERE w.anzeige = 'Wert' AND w.kennzahl = 'Ladevorgänge' AND w.masz = 'Anzahl'
 )
 SELECT 'A' AS tabelle, was, teile - ganzes AS diff
 FROM a WHERE abs(teile - ganzes) > 1e-9 * greatest(1, abs(ganzes))   -- Rundung bei großen Summen
@@ -90,3 +112,9 @@ WHERE g.wert IS NULL OR s.wert IS NULL OR abs(g.wert - s.wert) > 1e-6 * greatest
 UNION ALL
 SELECT 'B Gruppe Teile', concat_ws(' ', gruppe, id, name, bundesland, tageszeit, ladepunktart, metrik), teile - ganzes
 FROM ge WHERE abs(teile - ganzes) > toleranz
+UNION ALL
+SELECT 'C Anzahl/Dauer', ladepunktart, coalesce(teile, 0) - ganzes FROM lv WHERE abs(coalesce(teile, 0) - ganzes) > 0.001 * ganzes
+UNION ALL
+SELECT 'C Verteilung', was, teile - 100 FROM lva WHERE abs(teile - 100) > 1e-6
+UNION ALL
+SELECT 'C Deutschland', ladepunktart, coalesce(teile, 0) - ganzes FROM lvd WHERE teile IS NULL OR teile <> ganzes

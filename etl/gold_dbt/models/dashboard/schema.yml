@@ -141,3 +141,57 @@ models:
         data_tests: [not_null]
       - name: belegt_pct
         data_tests: [not_null]
+
+  - name: int_dash_ladetag
+    description: >
+      Basis für Dashboard C (Anzahl): eine Zeile je Ladepunkt mit Statusdaten und abgeschlossenem Tag mit der Zahl
+      plausibler Ladevorgänge. Kein Export.
+
+  - name: int_dash_ladevorgang
+    description: "Basis für Dashboard C (Dauer): eine Zeile je plausiblem Ladevorgang. Kein Export."
+
+  - name: dash_ladevorgang
+    description: >
+      Dashboard C: Ladevorgänge (Anzahl, Anteil, je Ladepunkt und Tag) und Ladevorgangsdauer (Median, Mittel) je
+      Ladepunktart sowie die Verteilung nach Klassen; Zeitraum Gesamt.
+    meta: {export: dash_ladevorgang.parquet, order_by: "anzeige, kennzahl, ladepunktart_sort, masz, klasse_sort"}
+    columns:
+      - name: anzeige
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Wert', 'Verteilung']
+      - name: kennzahl
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Ladevorgänge', 'Ladevorgangsdauer']
+      - name: wert
+        data_tests: [not_null]
+
+  - name: dash_ladevorgang_region
+    description: >
+      Dashboard C, Karte: Ladevorgänge je Ladepunkt und Tag und Dauer je Ladevorgang je Deutschland, Bundesland, Kreis
+      und Ladepunktart; Mindestgröße wendet die Seite an.
+    meta: {export: dash_ladevorgang_region.parquet, order_by: "ebene, id, ladepunktart_sort"}
+    columns:
+      - name: ebene
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Deutschland', 'Bundesland', 'Kreis']
+      - name: id
+        data_tests: [not_null]
+      - name: bestand
+        data_tests: [not_null]
+
+  - name: dash_ladevorgang_betreiber
+    description: >
+      Dashboard C: Top 10 Betreiber je Ladepunktart nach Anzahl bzw. Ladeleistung (Rang wie Dashboard A) mit
+      Ladevorgängen, Dauer und Anteil der Ladepunkt-Tage mit Statusdaten.
+    meta: {export: dash_ladevorgang_betreiber.parquet, order_by: "ladepunktart_sort, rang_anzahl, betreiber"}
+    columns:
+      - name: betreiber
+        data_tests: [not_null]
+      - name: anteil_status_pct
+        data_tests: [not_null]
