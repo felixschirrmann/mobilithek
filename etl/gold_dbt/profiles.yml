@@ -7,3 +7,4 @@ mobilithek:
       threads: 1
       settings:
         TimeZone: UTC
+        memory_limit: "{{ env_var('MOBILITHEK_DBT_SPEICHER', '5GB') }}"   # darüber lagert DuckDB auf die Platte aus
