@@ -122,7 +122,8 @@ GROUP BY ALL ORDER BY ladevorgaenge DESC;
 
 ## Lizenz und Quellen
 
-- Code: MIT-Lizenz (siehe `LICENSE`).
+- Code: MIT-Lizenz (siehe `LICENSE`). Die Lizenz gilt nur für den Quellcode; für die verarbeiteten Daten
+  gelten die Bedingungen der jeweiligen Datenquellen (siehe unten).
 - Kreis- und Landesgrenzen in `etl/ref/`: abgeleitet aus Eurostat GISCO, NUTS 2024 (1:1 Mio.).
   © EuroGeographics bezüglich der Verwaltungsgrenzen.
 - Einwohner je Kreis in `etl/ref/einwohner_nuts3_de.csv`: Eurostat, Datensatz `demo_r_pjanaggr3` (Bevölkerung am
