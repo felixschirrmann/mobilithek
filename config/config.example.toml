@@ -7,10 +7,14 @@ certificate = "secrets/certificate.p12"
 
 # Abruf-URL. {id} wird durch die Subscription-ID ersetzt.
 url_template = "https://mobilithek.info:8443/mobilithek/api/v1.0/subscription?subscriptionID={id}"
-timeout_seconds = 30
+timeout_seconds = 10
 parallel = 16          # gleichzeitige Abrufe
 max_per_run = 30       # hoechstens so viele Pakete je Abo und Lauf
 drain_seconds = 45     # danach keine weiteren Pakete mehr in diesem Lauf
+# Dauerabruf: Abos, deren Puffer im Minutenlauf nicht leer wird, ohne Minutentakt abrufen
+auto_ein_laeufe = 3              # ... nach so vielen Minutenläufen in Folge ohne leeren Puffer
+auto_aus_leer = 10               # zurück in den Minutentakt nach so vielen leeren Antworten (304) in Folge
+dauerabruf_pause_seconds = 30    # Pause nach einer leeren Antwort im Dauerabruf
 
 # Ein Block pro Abonnement. name = kurzer Ordnername (ohne Leerzeichen).
 # kind = "dynamic" (Status/Preise) oder "static" (Stammdaten)
@@ -19,6 +23,8 @@ drain_seconds = 45     # danach keine weiteren Pakete mehr in diesem Lauf
 name = "evry_dyn"
 id = "HIER_SUBSCRIPTION_ID"
 kind = "dynamic"
+# dauerabruf = true   # optional: immer Dauerabruf (false: nie); ohne Angabe automatisch
+# gleichzeitig = 2    # optional, nur im Dauerabruf: so viele Abrufe je Abo gleichzeitig (1-4)
 
 # [[subscription]]
 # name = "evry_stat"

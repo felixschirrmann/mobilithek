@@ -352,9 +352,18 @@ Grenzen der Regel:
 - Die erste Meldung je Ladepunkt ist ein Anfangszustand („Status X seit …“), kein Verlauf. Statuszeiten
   (Auslastung) zählen erst **ab Abostart**.
 - **Abruflücke** = mehr als 60 min ohne erfolgreichen Abruf (HTTP 200/204/304) eines dyn-Abos. Kürzere Lücken
-  kosten keine Daten: Die Mobilithek puffert je Abo (geprüft an der Lücke 29.11. 13:53–13:56).
+  kosten keine Daten: Die Mobilithek liefert je Abo ein Paket nach dem anderen ab dem zuletzt abgeholten
+  (ETag); was nicht abgeholt oder abgebrochen wurde, kommt beim nächsten Abruf (geprüft an der Lücke
+  29.11. 13:53–13:56 und an Zeitüberschreitungen am 11.12.).
+- **Grenze:** Veröffentlicht ein Betreiber schneller, als abgeholt wird, wächst der Rückstand über Stunden,
+  bis der Abruf auf „jetzt“ springt; die Pakete dazwischen fehlen endgültig. Vermutlich hält die Mobilithek
+  je Abo nur einen begrenzten Vorrat (nicht nachgewiesen). `fct_abruf_luecke` erkennt das nicht, weil jeder
+  Abruf gelingt. Betroffen bis 11.12.2026 abends: Tesla, EnBW, Wirelane (Rückstand 8–20 h, Teile fehlen).
+  Seitdem ruft der Sammler solche Abos ohne Minutentakt ab (Dauerabruf, #42); Tesla holt auch so nicht
+  vollständig auf.
 - **Datenabdeckung** = erfasste Zeit ohne Abruflücken / Länge des Tages (am laufenden Tag: bis zum Stand).
-- Betreiber melden teils stark verspätet (EnBW, Tesla im Median ~105 min, Wirelane 10 % > 7 h) →
+- Verspätete Pakete (EnBW, Tesla, Wirelane bis 11.12.2026 im Median 8–14 h) lagen nicht an den Betreibern:
+  `publicationTime` war beim Abruf schon Stunden alt, der Rückstand entstand beim Abholen (#42) →
   die letzten 3 Tage werden bei jedem Lauf neu gerechnet.
 
 ### 4.6 Ladepunkt-Kategorie ✅ (Vorgabe 30.11.2026)
