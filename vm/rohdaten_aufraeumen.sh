@@ -19,7 +19,7 @@
 # Regeln 2 und 3 löschen nur, was mindestens einen Tag vor dieser Marke entstanden ist.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-TAGE=${TAGE:-90}
+TAGE=${TAGE:-60}
 LOSE_TAGE=${LOSE_TAGE:-3}
 PROBE=${PROBE:-0}
 MARKE=db/1_bronze/_state/laptop_abgleich_ok

@@ -10,7 +10,7 @@ Preise** ab – je Ladepunkt, Tag und Monat, gegliedert nach Betreiber, Bundesla
                           ┌───────────────────────── Server (läuft immer) ──────────────────────────┐
 Mobilithek ─jede Minute─▶ Collector ─▶ 1_bronze ─alle 15 min─▶ Parser ─▶ 2_silver ─▶ Gold (dbt) ─▶ 3_gold
 (Abos, Zertifikat)                        │ täglich
-                                          └─▶ Tagesarchive ─▶ Aufräumen (lose Pakete 3 Tage, Archive 90 Tage)
+                                          └─▶ Tagesarchive ─▶ Aufräumen (lose Pakete 3 Tage, Archive 60 Tage)
                           └────────────────────────────────┬────────────────────────────────────────┘
                                                 Sync (optional): Kopie auf einem zweiten Rechner
 ```
@@ -88,7 +88,7 @@ sudo systemctl start mobilithek-sammler
 Der Collector läuft dauerhaft; Parser und Auswertung laufen alle 15 Minuten über einen systemd-Timer.
 Täglich nach Mitternacht (UTC) packt `vm/tagesarchiv.py` jeden abgeschlossenen Tag je Abo in eine tar-Datei unter
 `db/1_bronze/archiv/` (rund 80 Dateien statt 390.000 pro Tag). `vm/rohdaten_aufraeumen.sh` löscht danach lose Pakete
-nach 3 Tagen (nur mit Archiv) und Archive nach 90 Tagen – Archive aber nur, wenn eine Kopie sie bereits abgeglichen
+nach 3 Tagen (nur mit Archiv) und Archive nach 60 Tagen – Archive aber nur, wenn eine Kopie sie bereits abgeglichen
 hat (Marke `db/1_bronze/_state/laptop_abgleich_ok`, gesetzt von `scripts/sync_vm.py`). Ohne Kopie wird nichts gelöscht.
 
 ## Kopie auf einem zweiten Rechner (optional)
