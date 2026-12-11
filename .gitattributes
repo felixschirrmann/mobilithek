@@ -1,0 +1,2 @@
+# Textdateien immer mit LF: Der Code läuft auf der Linux-VM, CRLF bricht dort Shell-Skripte ab
+* text=auto eol=lf

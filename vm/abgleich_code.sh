@@ -1,6 +1,6 @@
 #!/bin/bash
 # Code auf der VM mit dem Stand in git (HEAD) vergleichen: etl/, vm/, config/ (nur versionierte Dateien).
-# Zeilenenden (CRLF/LF) zählen nicht als Abweichung.
+# Verglichen wird bytegenau: Auch falsche Zeilenenden (CRLF) auf der VM sind eine Abweichung, sie brechen Shell-Skripte ab.
 # Läuft auf dem Laptop (Git Bash), Ziel-VM aus config/vm_host.txt oder MOBILITHEK_VM.
 #
 #   bash vm/abgleich_code.sh              # nur vergleichen
@@ -19,14 +19,13 @@ RESTLICH=mobilithek
 
 git diff --quiet HEAD -- "${PFADE[@]}" || echo "Hinweis: lokal uncommittete Änderungen in ${PFADE[*]} - verglichen wird mit HEAD, nicht mit dem Arbeitsstand."
 
-# Prüfsummen aus HEAD (ohne Zeilenende-Umwandlung) und von der VM
+# Prüfsummen aus HEAD und von der VM
 lokal=$(git ls-files -z -- "${PFADE[@]}" | while IFS= read -r -d '' f; do
-    case "$f" in *.parquet) h=$(git show "HEAD:$f" | sha256sum | cut -d' ' -f1);;
-                 *) h=$(git show "HEAD:$f" | tr -d '\r' | sha256sum | cut -d' ' -f1);; esac
+    h=$(git show "HEAD:$f" | sha256sum | cut -d' ' -f1)
     printf '%s  %s\n' "$h" "$f"; done | sort -k2)
 REMOTE_SKRIPT='while IFS= read -r f; do
   if [ ! -f "$f" ]; then echo "FEHLT  $f"; continue; fi
-  case "$f" in *.parquet) h=$(sha256sum < "$f");; *) h=$(tr -d "\r" < "$f" | sha256sum);; esac
+  h=$(sha256sum < "$f")
   printf "%s  %s\n" "${h%% *}" "$f"; done'
 entfernt=$(git ls-files -z -- "${PFADE[@]}" | tr '\0' '\n' | "${SSH[@]}" "cd $RESTLICH && $REMOTE_SKRIPT" | sort -k2) \
     || { echo "VM nicht erreichbar"; exit 1; }
@@ -38,7 +37,7 @@ if [ "$n" = 0 ]; then
 else
     echo "Abweichend oder fehlend auf der VM ($n):"; echo "$abweichend" | sed 's/^/  /'
     if [ "${1:-}" = "--uebertragen" ]; then
-        echo "$abweichend" | tr '\n' '\0' | xargs -0 git archive --format=tar HEAD -- \
+        echo "$abweichend" | tr '\n' '\0' | xargs -0 git -c core.autocrlf=false archive --format=tar HEAD -- \
             | "${SSH[@]}" "cd $RESTLICH && tar -xf -" && echo "Übertragen ($n Dateien)." || { echo "Übertragen fehlgeschlagen"; exit 1; }
     fi
 fi
