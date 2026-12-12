@@ -1,0 +1,11 @@
+[Unit]
+Description=Mobilithek: Dienstfehler von %i in logs/dienstfehler.log festhalten
+# Ausgelöst über OnFailure= in Parser, Aufräumen und Sammler. scripts/sync_vm.py holt die Datei auf den
+# Laptop und meldet neue Zeilen (sync.log ERROR, Windows-Meldung).
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/mobilithek
+# Zeile: Zeit (UTC)  Dienst  Ergebnis  Exit-Status
+ExecStart=/bin/bash -c 'printf "%%s\t%%s\t%%s\t%%s\n" "$(date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ)" "%i" "$${MONITOR_SERVICE_RESULT:-?}" "$${MONITOR_EXIT_STATUS:-?}" >> logs/dienstfehler.log'

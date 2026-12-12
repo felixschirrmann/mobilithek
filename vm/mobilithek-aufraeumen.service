@@ -1,5 +1,6 @@
 [Unit]
-Description=Mobilithek: Rohdaten zu Tagesarchiven packen und aufräumen (lose Pakete 3 Tage, Archive 90 Tage)
+Description=Mobilithek: Rohdaten zu Tagesarchiven packen und aufräumen (lose Pakete 3 Tage, Archive 60 Tage)
+OnFailure=mobilithek-meldung@%n.service
 
 [Service]
 Type=oneshot

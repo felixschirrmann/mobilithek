@@ -14,7 +14,8 @@ mkdir -p secrets logs
 chmod 700 secrets
 
 sudo install -m 644 vm/mobilithek-sammler.service vm/mobilithek-parser.service vm/mobilithek-parser.timer \
-  vm/mobilithek-aufraeumen.service vm/mobilithek-aufraeumen.timer /etc/systemd/system/
+  vm/mobilithek-aufraeumen.service vm/mobilithek-aufraeumen.timer "vm/mobilithek-meldung@.service" \
+  /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable mobilithek-sammler
 sudo systemctl enable --now mobilithek-parser.timer      # Parser alle 15 Minuten

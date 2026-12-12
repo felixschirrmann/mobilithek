@@ -2,7 +2,12 @@
 
     .venv\\Scripts\\python scripts\\sync_vm.py      (läuft als geplante Aufgabe "Mobilithek-Sync")
 
-Exit-Code 2: Sync ist gelaufen, aber 3_gold auf der VM ist älter als 2 h (Parser steht) -> Meldung + sync.log ERROR.
+Exit-Code 2: Sync ist gelaufen, aber es gibt eine Warnung -> Windows-Meldung + sync.log ERROR:
+  - 3_gold auf der VM ist älter als 2 h (Parser steht)
+  - ein Dienst auf der VM ist fehlgeschlagen (Parser, Aufräumen, Sammler; neue Zeilen in logs/dienstfehler.log,
+    geschrieben von vm/mobilithek-meldung@.service)
+  - ein Abo fällt dauerhaft zurück: Abstand Abruf - publicationTime wächst seit 4 Stunden (trotz Dauerabruf);
+    je Abo höchstens eine Meldung am Tag
 
 Ziel-VM: Umgebungsvariable MOBILITHEK_VM oder Datei config/vm_host.txt (z. B. "ubuntu@1.2.3.4", nicht im Repo).
 
@@ -125,7 +130,103 @@ def schema_zahlen() -> None:
 
 
 GOLD_MAX_ALTER = 2 * 3600  # Gold älter als 2 h: Parser steht vermutlich (Lauf alle 15 min)
-WARN_ABSTAND = 2 * 3600    # Windows-Meldung höchstens alle 2 h wiederholen
+WARN_ABSTAND = 2 * 3600    # Windows-Meldung zu Gold höchstens alle 2 h wiederholen
+RUECKSTAND_STUNDEN = 4     # so viele volle Stunden in Folge muss der Rückstand eines Abos wachsen
+RUECKSTAND_MIN = 60        # ... und zuletzt mindestens so viele Minuten betragen
+
+
+def windows_meldung(text: str) -> None:
+    """Sprechblase rechts unten (15 s), ohne Konsolenfenster."""
+    ps = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
+          "$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Warning;"
+          "$n.Visible=$true;$n.ShowBalloonTip(15000,'Mobilithek',$env:MOBILITHEK_MELDUNG,'Warning');"
+          "Start-Sleep 16;$n.Dispose()")
+    try:
+        subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
+                         env={**os.environ, "MOBILITHEK_MELDUNG": text}, creationflags=NO_WINDOW)
+    except OSError as e:
+        log.warning("Windows-Meldung nicht möglich: %s", e)
+
+
+def dienstfehler_pruefen() -> bool:
+    """Neue Zeilen in logs/dienstfehler.log der VM melden (vm/mobilithek-meldung@.service, OnFailure= der Dienste).
+
+    Gesehen ist, was bis zur Zeit in logs/dienstfehler.gesehen steht. True, wenn es Neues gab."""
+    try:
+        out = ssh(f"tail -n 1000 {REMOTE_DB}/../logs/dienstfehler.log 2>/dev/null || true",
+                  capture_output=True, text=True).stdout
+    except Exception as e:
+        log.warning("Dienstfehler nicht abfragbar: %s", e)
+        return False
+    marke = BASE / "logs" / "dienstfehler.gesehen"
+    gesehen = marke.read_text(encoding="utf-8").strip() if marke.exists() else ""
+    neu = [z.split("\t") for z in out.splitlines() if z.count("\t") >= 3 and z.split("\t")[0] > gesehen]
+    if not neu:
+        return False
+    for zeit, dienst, ergebnis, status in neu:
+        log.error("Dienst auf der VM fehlgeschlagen: %s %s (%s, Status %s)", zeit, dienst, ergebnis, status)
+    dienste = sorted({d.removesuffix(".service") for _, d, _, _ in neu})
+    text = (f"{len(neu)} Dienstfehler auf der VM seit dem letzten Abgleich: {', '.join(dienste)} "
+            f"(zuletzt {neu[-1][0]}). journalctl -u <dienst> auf der VM ansehen.")
+    print("WARNUNG:", text)
+    windows_meldung(text)
+    marke.write_text(neu[-1][0], encoding="utf-8")
+    return True
+
+
+def rueckstand_pruefen() -> bool:
+    """Abos melden, deren Rückstand (Abrufzeit - publicationTime) seit RUECKSTAND_STUNDEN vollen Stunden in Folge
+    wächst und zuletzt mindestens RUECKSTAND_MIN Minuten beträgt (gespiegelte 2_silver/status_events).
+
+    Der Sammler schaltet solche Abos selbst in den Dauerabruf (#42); wächst der Rückstand trotzdem, fehlen Pakete,
+    sobald die Mobilithek den Vorrat verwirft. Je Abo höchstens eine Meldung am Tag (logs/rueckstand_gemeldet.json).
+    True, wenn ein Abo zurückfällt."""
+    import duckdb  # nur hier gebraucht
+
+    heute = time.gmtime()
+    tage = {time.strftime("%Y-%m-%d", time.gmtime(time.time() - d * 86400)) for d in (0, 1)}
+    dateien = [str(f) for t in sorted(tage)
+               for f in (DB / "2_silver" / "status_events" / f"datum={t}").glob("*.parquet")]
+    if not dateien:
+        return False
+    try:
+        zeilen = duckdb.sql(f"""
+            WITH p AS (  -- je Paket (Abrufzeit) die jüngste publicationTime
+                SELECT sub, fetched_utc, max(publication_time) AS pub
+                FROM read_parquet(?, union_by_name = true)
+                WHERE publication_time IS NOT NULL
+                  AND fetched_utc >= date_trunc('hour', now()) - INTERVAL {RUECKSTAND_STUNDEN + 1} HOUR
+                  AND fetched_utc <  date_trunc('hour', now())
+                GROUP BY ALL)
+            SELECT sub, list(rueckstand ORDER BY stunde)
+            FROM (SELECT sub, date_trunc('hour', fetched_utc) AS stunde,
+                         median(epoch(fetched_utc - pub)) / 60 AS rueckstand
+                  FROM p GROUP BY ALL)
+            GROUP BY sub""", params=[dateien]).fetchall()
+    except Exception as e:
+        log.warning("Rückstand nicht berechenbar: %s", e)
+        return False
+    zurueck = {sub: r for sub, r in zeilen
+               if len(r) >= RUECKSTAND_STUNDEN + 1 and r[-1] >= RUECKSTAND_MIN
+               and all(b > a for a, b in zip(r[-RUECKSTAND_STUNDEN - 1:], r[-RUECKSTAND_STUNDEN:]))}
+    if not zurueck:
+        return False
+    import json
+    marke = BASE / "logs" / "rueckstand_gemeldet.json"
+    gemeldet = json.loads(marke.read_text(encoding="utf-8")) if marke.exists() else {}
+    tag = time.strftime("%Y-%m-%d", heute)
+    neu = sorted(s for s in zurueck if gemeldet.get(s) != tag)
+    for s in neu:
+        log.error("Abo %s fällt zurück: Rückstand je Stunde %s min", s,
+                  " -> ".join(f"{x:.0f}" for x in zurueck[s][-RUECKSTAND_STUNDEN - 1:]))
+        gemeldet[s] = tag
+    if neu:
+        text = ("Abos fallen trotz Dauerabruf zurück (Rückstand wächst seit "
+                f"{RUECKSTAND_STUNDEN} h): " + ", ".join(f"{s} {zurueck[s][-1]:.0f} min" for s in neu))
+        print("WARNUNG:", text)
+        windows_meldung(text)
+        marke.write_text(json.dumps(gemeldet, indent=1, sort_keys=True), encoding="utf-8")
+    return True
 
 
 def gold_pruefen(remote: dict[str, tuple[int, float]], vm_jetzt: float) -> bool:
@@ -144,15 +245,7 @@ def gold_pruefen(remote: dict[str, tuple[int, float]], vm_jetzt: float) -> bool:
     marke = BASE / "logs" / "gold_warnung.zeit"
     if not marke.exists() or time.time() - marke.stat().st_mtime > WARN_ABSTAND:
         marke.write_text(text, encoding="utf-8")
-        ps = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
-              "$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Warning;"
-              "$n.Visible=$true;$n.ShowBalloonTip(15000,'Mobilithek',$env:MOBILITHEK_MELDUNG,'Warning');"
-              "Start-Sleep 16;$n.Dispose()")
-        try:
-            subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
-                             env={**os.environ, "MOBILITHEK_MELDUNG": text}, creationflags=NO_WINDOW)
-        except OSError as e:
-            log.warning("Windows-Meldung nicht möglich: %s", e)
+        windows_meldung(text)
     return True
 
 
@@ -172,7 +265,8 @@ def main() -> int:
         print("VM nicht erreichbar:", e)
         return 1
     mirror = parser_state not in ("active", "activating")
-    gold_alt = gold_pruefen(remote, vm_jetzt)
+    warnung = gold_pruefen(remote, vm_jetzt)
+    warnung |= dienstfehler_pruefen()
 
     get, tails, removed = [], [], 0
     for p, (size, mtime) in remote.items():
@@ -231,6 +325,7 @@ def main() -> int:
         log.warning("Abgleich-Marke nicht gesetzt: %s", e)
 
     if mirror:
+        warnung |= rueckstand_pruefen()
         abfrage_db()
         schema_zahlen()
 
@@ -238,7 +333,7 @@ def main() -> int:
            f"{'' if mirror else ' (Tabellen übersprungen: Parser läuft)'}, {time.monotonic() - t0:.0f}s")
     log.info(msg)
     print(msg)
-    return 2 if gold_alt else 0
+    return 2 if warnung else 0
 
 
 if __name__ == "__main__":

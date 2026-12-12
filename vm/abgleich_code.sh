@@ -6,6 +6,14 @@
 #   bash vm/abgleich_code.sh              # nur vergleichen
 #   bash vm/abgleich_code.sh --uebertragen  # abweichende Dateien aus HEAD auf die VM kopieren
 #
+# Übertragen wird nur nach zwei grünen Prüfungen, sonst bleibt die VM unverändert (Exit-Code 1):
+#   1. Tests lokal (etl/tests/test_parser.py, test_gold.py --dbt). Dafür darf es in etl/, vm/, config/ keine
+#      uncommitteten oder neuen Dateien geben: getestet wird der Arbeitsstand, übertragen HEAD.
+#   2. Probelauf auf der VM (vm/probelauf.sh): dieselben Tests mit dem vollständigen HEAD in ~/mobilithek_probe
+#      und der Python-Umgebung der VM; der Parser-Timer pausiert so lange, db/ bleibt unberührt.
+# Python lokal: .venv des Repos, abweichend mit MOBILITHEK_PY.
+#
+# Geänderte systemd-Dateien (vm/mobilithek-*.service, *.timer) werden installiert (daemon-reload).
 # Danach: systemctl is-active für Parser-Timer, Aufräum-Timer und Sammler. Ein geänderter Sammler
 # (etl/extract) wird erst nach "sudo systemctl restart mobilithek-sammler" wirksam; das macht das Skript nicht.
 # Exit-Code 1: Abweichungen (ohne --uebertragen) oder ein Dienst läuft nicht.
@@ -17,7 +25,34 @@ SSH=(ssh -i "$HOME/.ssh/oracle_mobilithek" -o BatchMode=yes -o ConnectTimeout=20
 PFADE=(etl vm config)
 RESTLICH=mobilithek
 
-git diff --quiet HEAD -- "${PFADE[@]}" || echo "Hinweis: lokal uncommittete Änderungen in ${PFADE[*]} - verglichen wird mit HEAD, nicht mit dem Arbeitsstand."
+offen=$(git status --porcelain -- "${PFADE[@]}")
+[ -z "$offen" ] || echo "Hinweis: lokal uncommittete Änderungen in ${PFADE[*]} - verglichen wird mit HEAD, nicht mit dem Arbeitsstand."
+
+pruefen() {  # Tests lokal, dann Probelauf auf der VM; 0 = grün
+    if [ -n "$offen" ]; then
+        echo "Nicht übertragen: erst committen (getestet würde sonst ein anderer Stand als übertragen):"
+        echo "$offen" | sed 's/^/  /'; return 1
+    fi
+    local py=${MOBILITHEK_PY:-}
+    [ -n "$py" ] || for k in .venv/Scripts/python.exe .venv/bin/python; do [ -x "$k" ] && { py=$k; break; }; done
+    [ -n "$py" ] || { echo "Nicht übertragen: keine Python-Umgebung (.venv oder MOBILITHEK_PY)"; return 1; }
+    echo "--- Tests lokal"
+    local t log
+    for t in "test_parser.py" "test_gold.py --dbt"; do
+        log=$(mktemp)
+        # shellcheck disable=SC2086
+        if PYTHONIOENCODING=utf-8 "$py" -X utf8 etl/tests/$t > "$log" 2>&1; then
+            echo "  ok    $t"; rm -f "$log"
+        else
+            echo "  ROT   $t - Ausgabe:"; grep -v '^ok ' "$log" | tail -25 | sed 's/^/        /'; rm -f "$log"
+            echo "Nicht übertragen: Tests lokal rot."; return 1
+        fi
+    done
+    echo "--- Probelauf auf der VM (Parser-Timer pausiert)"
+    git -c core.autocrlf=false archive --format=tar HEAD -- "${PFADE[@]}" \
+        | "${SSH[@]}" "rm -rf ${RESTLICH}_probe && mkdir ${RESTLICH}_probe && tar -xf - -C ${RESTLICH}_probe && bash ${RESTLICH}_probe/vm/probelauf.sh" \
+        || { echo "Nicht übertragen: Probelauf auf der VM rot oder nicht möglich."; return 1; }
+}
 
 # Prüfsummen aus HEAD und von der VM
 lokal=$(git ls-files -z -- "${PFADE[@]}" | while IFS= read -r -d '' f; do
@@ -37,8 +72,16 @@ if [ "$n" = 0 ]; then
 else
     echo "Abweichend oder fehlend auf der VM ($n):"; echo "$abweichend" | sed 's/^/  /'
     if [ "${1:-}" = "--uebertragen" ]; then
+        pruefen || exit 1
+        echo "--- Übertragen"
         echo "$abweichend" | tr '\n' '\0' | xargs -0 git -c core.autocrlf=false archive --format=tar HEAD -- \
             | "${SSH[@]}" "cd $RESTLICH && tar -xf -" && echo "Übertragen ($n Dateien)." || { echo "Übertragen fehlgeschlagen"; exit 1; }
+        # geänderte systemd-Dateien installieren (geänderte Exec-Zeilen wirken erst ab dem nächsten Start des Dienstes)
+        units=$(echo "$abweichend" | grep -E '^vm/mobilithek-[^/]*\.(service|timer)$' | tr '\n' ' ')
+        if [ -n "$units" ]; then
+            "${SSH[@]}" "cd $RESTLICH && sudo install -m 644 $units /etc/systemd/system/ && sudo systemctl daemon-reload" \
+                && echo "systemd-Dateien installiert: $units" || { echo "systemd-Dateien nicht installiert"; exit 1; }
+        fi
     fi
 fi
 

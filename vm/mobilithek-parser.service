@@ -1,5 +1,6 @@
 [Unit]
 Description=Mobilithek-Parser (1_bronze -> 2_silver, nur neue Pakete) und Gold mit dbt (2_silver -> 3_gold, letzte 3 Tage)
+OnFailure=mobilithek-meldung@%n.service
 
 [Service]
 Type=oneshot
