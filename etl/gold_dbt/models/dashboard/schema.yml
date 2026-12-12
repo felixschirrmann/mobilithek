@@ -58,18 +58,27 @@ models:
       - name: wert
         data_tests: [not_null]
 
+  - name: int_dash_monat_lp
+    description: >
+      Basis für Dashboard B und C: eine Zeile je Monat und Ladepunkt (im Bestand oder mit Statusdaten) mit Summen
+      über die abgeschlossenen Tage des Monats (Statuszeit, Tagesanteile, Ladevorgänge, Klassen). Inkrementell, je
+      abgeschlossenem Monat einmal gerechnet. Kein Export.
+
+  - name: int_dash_ladevorgang_monat
+    description: >
+      Basis für Dashboard C (Dauer): je Monat, Gebiet bzw. Betreiber und Ladepunktart Anzahl, Median, Mittel und
+      Dauerklassen plausibler Ladevorgänge. Inkrementell, je abgeschlossenem Monat einmal gerechnet. Kein Export.
+
   - name: dash_status
     description: >
       Dashboard B: Zeit je Statuskategorie als Mittel je Ladepunkt-Tag (Stunden bzw. % der Tageszeit) und
-      zeitgewichtete Ø Anzahl Ladepunkte in Betrieb (nur 24 h); gesamt, je Monat und je Tag, ganzer Tag, Tag (6–18 Uhr) oder
+      zeitgewichtete Ø Anzahl Ladepunkte in Betrieb (nur 24 h); je Monat, ganzer Tag, Tag (6–18 Uhr) oder
       Nacht (18–6 Uhr).
-    meta: {export: dash_status.parquet, order_by: "monat_beginn DESC NULLS FIRST, zeitraum, datum, tageszeit_sort, ladepunktart_sort, status_sort, metrik"}
+    meta: {export: dash_status.parquet, order_by: "monat DESC, tageszeit_sort, ladepunktart_sort, status_sort, metrik"}
     columns:
-      - name: zeitraum
-        data_tests:
-          - accepted_values:
-              arguments:
-                values: ['Gesamt', 'Monat', 'Tag']
+      - name: monat
+        description: "'JJJJ-MM'; abgeschlossene Tage ab dashboard_ab, laufender Monat bis gestern (laufend = true)."
+        data_tests: [not_null]
       - name: tageszeit
         data_tests:
           - accepted_values:
@@ -83,9 +92,12 @@ models:
   - name: dash_status_stunde
     description: >
       Dashboard B, Tagesverlauf: Anteil je Statuskategorie an der erfassten Statuszeit je Stunde (Europe/Berlin), nur
-      Statusquellen; für alle Tage, Mo–Fr, Sa–So und je Wochentag, je Ladepunktart.
-    meta: {export: dash_status_stunde.parquet, order_by: "tage_sort, ladepunktart_sort, stunde, status_sort"}
+      Statusquellen; je Monat für alle Tage, Mo–Fr, Sa–So und je Wochentag, je Ladepunktart.
+    meta: {export: dash_status_stunde.parquet, order_by: "monat DESC, tage_sort, ladepunktart_sort, stunde, status_sort"}
     columns:
+      - name: monat
+        description: "'JJJJ-MM'; abgeschlossene Tage ab dashboard_ab, laufender Monat bis gestern (laufend = true)."
+        data_tests: [not_null]
       - name: tage
         data_tests:
           - accepted_values:
@@ -103,15 +115,17 @@ models:
 
   - name: dash_status_gruppe
     description: >
-      Dashboard B: Zeit je Statuskategorie und Ø Ladepunkte in Betrieb wie dash_status, je Bundesland, Kreis und
-      Betreiber (Top 10 nach Anzahl bzw. Ladeleistung, Rest als 'übrige Betreiber'); nur Zeitraum Gesamt.
-    meta: {export: dash_status_gruppe.parquet, order_by: "gruppe, name, id, bundesland, tageszeit_sort, ladepunktart_sort, status_sort, metrik"}
+      Dashboard B: Zeit je Statuskategorie und Ø Ladepunkte in Betrieb wie dash_status, je Monat, Bundesland und Kreis.
+    meta: {export: dash_status_gruppe.parquet, order_by: "monat DESC, gruppe, name, id, bundesland, tageszeit_sort, ladepunktart_sort, status_sort, metrik"}
     columns:
+      - name: monat
+        description: "'JJJJ-MM'; abgeschlossene Tage ab dashboard_ab, laufender Monat bis gestern (laufend = true)."
+        data_tests: [not_null]
       - name: gruppe
         data_tests:
           - accepted_values:
               arguments:
-                values: ['Bundesland', 'Kreis', 'Betreiber']
+                values: ['Bundesland', 'Kreis']
       - name: name
         data_tests: [not_null]
       - name: tageszeit
@@ -124,38 +138,15 @@ models:
       - name: bestand
         data_tests: [not_null]
 
-  - name: dash_status_betreiber
-    description: >
-      Dashboard B: Anteil frei, belegt, außer Betrieb und unbekannt je Betreiber (alle Betreiber, Zeitraum Gesamt)
-      je Tageszeit und Ladepunktart für die Rangliste; Mindestgröße und Auswahl wendet die Seite an.
-    meta: {export: dash_status_betreiber.parquet, order_by: "betreiber, tageszeit_sort, ladepunktart_sort"}
-    columns:
-      - name: betreiber
-        data_tests: [not_null]
-      - name: tageszeit
-        data_tests:
-          - accepted_values:
-              arguments:
-                values: ['24 h', 'Tag (6–18 Uhr)', 'Nacht (18–6 Uhr)']
-      - name: bestand
-        data_tests: [not_null]
-      - name: belegt_pct
-        data_tests: [not_null]
-
-  - name: int_dash_ladetag
-    description: >
-      Basis für Dashboard C (Anzahl): eine Zeile je Ladepunkt mit Statusdaten und abgeschlossenem Tag mit der Zahl
-      plausibler Ladevorgänge. Kein Export.
-
-  - name: int_dash_ladevorgang
-    description: "Basis für Dashboard C (Dauer): eine Zeile je plausiblem Ladevorgang. Kein Export."
-
   - name: dash_ladevorgang
     description: >
       Dashboard C: Ladevorgänge (Anzahl, Anteil, je Ladepunkt und Tag) und Ladevorgangsdauer (Median, Mittel) je
-      Ladepunktart sowie die Verteilung nach Klassen; Zeitraum Gesamt.
-    meta: {export: dash_ladevorgang.parquet, order_by: "anzeige, kennzahl, ladepunktart_sort, masz, klasse_sort"}
+      Ladepunktart sowie die Verteilung nach Klassen; je Monat.
+    meta: {export: dash_ladevorgang.parquet, order_by: "monat DESC, anzeige, kennzahl, ladepunktart_sort, masz, klasse_sort"}
     columns:
+      - name: monat
+        description: "'JJJJ-MM'; abgeschlossene Tage ab dashboard_ab, laufender Monat bis gestern (laufend = true)."
+        data_tests: [not_null]
       - name: anzeige
         data_tests:
           - accepted_values:
@@ -172,9 +163,12 @@ models:
   - name: dash_ladevorgang_region
     description: >
       Dashboard C, Karte: Ladevorgänge je Ladepunkt und Tag und Dauer je Ladevorgang je Deutschland, Bundesland, Kreis
-      und Ladepunktart; Mindestgröße wendet die Seite an.
-    meta: {export: dash_ladevorgang_region.parquet, order_by: "ebene, id, ladepunktart_sort"}
+      und Ladepunktart, je Monat; Mindestgröße wendet die Seite an.
+    meta: {export: dash_ladevorgang_region.parquet, order_by: "monat DESC, ebene, id, ladepunktart_sort"}
     columns:
+      - name: monat
+        description: "'JJJJ-MM'; abgeschlossene Tage ab dashboard_ab, laufender Monat bis gestern (laufend = true)."
+        data_tests: [not_null]
       - name: ebene
         data_tests:
           - accepted_values:
@@ -188,9 +182,12 @@ models:
   - name: dash_ladevorgang_betreiber
     description: >
       Dashboard C: Top 10 Betreiber je Ladepunktart nach Anzahl bzw. Ladeleistung (Rang wie Dashboard A) mit
-      Ladevorgängen, Dauer und Anteil der Ladepunkt-Tage mit Statusdaten.
-    meta: {export: dash_ladevorgang_betreiber.parquet, order_by: "ladepunktart_sort, rang_anzahl, betreiber"}
+      Ladevorgängen, Dauer und Anteil der Ladepunkt-Tage mit Statusdaten; je Monat.
+    meta: {export: dash_ladevorgang_betreiber.parquet, order_by: "monat DESC, ladepunktart_sort, rang_anzahl, betreiber"}
     columns:
+      - name: monat
+        description: "'JJJJ-MM'; abgeschlossene Tage ab dashboard_ab, laufender Monat bis gestern (laufend = true)."
+        data_tests: [not_null]
       - name: betreiber
         data_tests: [not_null]
       - name: anteil_status_pct

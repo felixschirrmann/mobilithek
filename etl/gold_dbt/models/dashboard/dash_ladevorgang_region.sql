@@ -1,9 +1,11 @@
--- Dashboard C – Karte: Ladevorgänge je Ladepunkt und Tag und Dauer je Ladevorgang je Gebiet (Deutschland, Bundesland,
--- Kreis) und Ladepunktart. Alle Ebenen fertig gerechnet, weil sich Mediane nicht zusammenfassen lassen. Alle Gebiete,
--- auch ohne Daten. bestand = Ø Ladepunkte mit Statusdaten je Tag (die Mindestgröße wendet die Seite an).
--- Ladepunkte ohne Region zählen nur in Deutschland.
+-- Dashboard C – Karte je Monat: Ladevorgänge je Ladepunkt und Tag und Dauer je Ladevorgang je Gebiet (Deutschland,
+-- Bundesland, Kreis) und Ladepunktart. Alle Ebenen fertig gerechnet, weil sich Mediane nicht zusammenfassen lassen.
+-- Alle Gebiete, auch ohne Daten. bestand = Ø Ladepunkte mit Statusdaten je Tag (die Mindestgröße wendet die Seite an).
+-- Ladepunkte ohne Region zählen nur in Deutschland. Anzahl mit heutiger Region, Dauer mit der Region bei der letzten
+-- Rechnung des Monats (int_dash_ladevorgang_monat).
 WITH
 arten(ladepunktart) AS (VALUES ('Gesamt'), ('NLP'), ('SLP'), ('HPC')),
+monate AS (SELECT DISTINCT monat, laufend, n_tage FROM {{ ref('int_dash_monat_lp') }}),
 gebiete AS (
     SELECT 'Deutschland' AS ebene, 'DE' AS id, 'Deutschland' AS name
     UNION ALL
@@ -11,29 +13,27 @@ gebiete AS (
     UNION ALL
     SELECT 'Kreis', nuts_id, kreis FROM {{ ref('stg_nuts') }}
 ),
-t AS (
-    SELECT x.ebene, x.id, a.ladepunktart, t.n, t.datum
-    FROM {{ ref('int_dash_ladetag') }} t
-    JOIN arten a ON a.ladepunktart = 'Gesamt' OR a.ladepunktart = t.lpart,
-    LATERAL (VALUES ('Deutschland', 'DE'), ('Bundesland', t.bundesland_id), ('Kreis', t.kreis_id)) AS x(ebene, id)
+je_t AS (
+    SELECT m.monat, x.ebene, x.id, a.ladepunktart, sum(m.n_lv) AS n, sum(m.lp_tage) AS lp_tage
+    FROM {{ ref('int_dash_monat_lp') }} m
+    JOIN {{ ref('dim_ladepunkt') }} d USING (master_id)
+    JOIN arten a ON a.ladepunktart = 'Gesamt' OR a.ladepunktart = {{ ladepunktart('d.max_power_kw') }},
+    LATERAL (VALUES ('Deutschland', 'DE'), ('Bundesland', d.bundesland_id), ('Kreis', d.kreis_id)) AS x(ebene, id)
+    WHERE m.lp_tage > 0
+    GROUP BY ALL
 ),
-v AS (
-    SELECT x.ebene, x.id, a.ladepunktart, v.dauer_min
-    FROM {{ ref('int_dash_ladevorgang') }} v
-    JOIN arten a ON a.ladepunktart = 'Gesamt' OR a.ladepunktart = v.lpart,
-    LATERAL (VALUES ('Deutschland', 'DE'), ('Bundesland', v.bundesland_id), ('Kreis', v.kreis_id)) AS x(ebene, id)
-),
-tage AS (SELECT count(DISTINCT datum) AS n_tage FROM {{ ref('int_dash_ladetag') }}),
-je_t AS (SELECT ebene, id, ladepunktart, sum(n) AS n, count(*) AS lp_tage FROM t GROUP BY ALL),
-je_v AS (SELECT ebene, id, ladepunktart, median(dauer_min) AS dauer_median_min, avg(dauer_min) AS dauer_mittel_min
-         FROM v GROUP BY ALL)
-SELECT g.ebene, g.id, g.name, a.ladepunktart,
+je_v AS (
+    SELECT monat, ebene, id, ladepunktart, dauer_median_min, dauer_mittel_min
+    FROM {{ ref('int_dash_ladevorgang_monat') }}
+    WHERE ebene <> 'Betreiber'
+)
+SELECT mo.monat, mo.laufend, g.ebene, g.id, g.name, a.ladepunktart,
        coalesce(je_t.n, 0) AS n_ladevorgaenge, coalesce(je_t.lp_tage, 0) AS lp_tage,
-       coalesce(je_t.lp_tage, 0) / tage.n_tage AS bestand,
+       coalesce(je_t.lp_tage, 0) / mo.n_tage AS bestand,
        je_t.n / je_t.lp_tage AS je_lp_tag, je_v.dauer_median_min, je_v.dauer_mittel_min,
        {{ ladepunktart_sort('a.ladepunktart') }} AS ladepunktart_sort
-FROM gebiete g
+FROM monate mo
+CROSS JOIN gebiete g
 CROSS JOIN arten a
-CROSS JOIN tage
-LEFT JOIN je_t USING (ebene, id, ladepunktart)
-LEFT JOIN je_v USING (ebene, id, ladepunktart)
+LEFT JOIN je_t USING (monat, ebene, id, ladepunktart)
+LEFT JOIN je_v USING (monat, ebene, id, ladepunktart)

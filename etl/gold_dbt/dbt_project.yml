@@ -25,6 +25,7 @@ vars:
   iv_bis: ""
   av_von: ""                # Tage für fct_ladevorgang, agg_tag_ladepunkt, agg_monat_ladepunkt
   av_bis: ""
+  neu_von: ""               # erster neu gerechnete Tag dieses Laufs (Monatstabellen des Dashboards)
 
 models:
   mobilithek_gold:

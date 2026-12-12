@@ -8,7 +8,8 @@ Ablauf
   3. Tage bestimmen: die letzten --tage Tage, bei fehlenden Tagen ab dem ersten fehlenden, beim ersten Lauf
      oder --rebuild ab dem ersten Abostart
   4. dbt build der tagesweisen Modelle (tag:tagesweise) in Blöcken zu 7 Tagen, danach die Modelle, die deren
-     Stand brauchen (tag:nach_tagesweise, z. B. dim_ladepunkt mit dem aktuellen Status)
+     Stand brauchen (tag:nach_tagesweise, z. B. dim_ladepunkt mit dem aktuellen Status; die Monatstabellen des
+     Dashboards rechnen dabei den laufenden Monat und die Monate ab dem ersten neu gerechneten Tag neu)
   5. Nur wenn alles gebaut und getestet ist: Gold-Tabellen (Modelle mit meta.export) als Parquet schreiben –
      je Datei erst *.tmp, dann umbenannt, damit Leser und Abgleich nie eine halbe Datei sehen. Partitionierte
      Tabellen nur ab dem ersten Tag, der seit dem letzten erfolgreichen Export neu gerechnet wurde – oder
@@ -272,8 +273,9 @@ def main() -> int:
             if not dbt(args, arbeit, {**vars_, **b}):
                 print("dbt build fehlgeschlagen (Modell oder Test) – Gold bleibt unverändert.")
                 return 1
-        # Modelle, die den Stand der tagesweisen Tabellen brauchen (dim_ladepunkt: aktueller Status)
-        if not dbt(["build", "--select", "tag:nach_tagesweise"], arbeit, vars_):
+        # Modelle, die den Stand der tagesweisen Tabellen brauchen (dim_ladepunkt: aktueller Status); neu_von: ab
+        # diesem Tag sind die Tageswerte neu, die Monatstabellen des Dashboards rechnen diese Monate neu
+        if not dbt(["build", "--select", "tag:nach_tagesweise"], arbeit, {**vars_, "neu_von": tage[0].isoformat()}):
             print("dbt build fehlgeschlagen (Modell oder Test) – Gold bleibt unverändert.")
             return 1
     else:
