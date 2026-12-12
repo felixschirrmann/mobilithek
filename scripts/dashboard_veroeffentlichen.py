@@ -52,7 +52,7 @@ BC_AB = "2026-12"                 # B und C haben Werte erst ab Dezember 2026 (#
 NUR_ABGESCHLOSSEN_AB = "2026-12"  # ab der Veröffentlichung dieses Monats nur abgeschlossene Monate (#11)
 MAX_RUECKGANG = 0.10              # Ladepunkte höchstens 10 % unter dem Monat davor
 SYNC_VERSUCHE, SYNC_PAUSE = 4, 180
-SEITEN = ("index.html", "status/index.html", "ladevorgaenge/index.html", "datenqualitaet/index.html")
+SEITEN = ("index.html", "status/index.html", "ladevorgaenge/index.html", "daten-vollstaendigkeit/index.html")
 B_C = ("dash_status", "dash_status_gruppe", "dash_status_stunde",
        "dash_ladevorgang", "dash_ladevorgang_region", "dash_ladevorgang_betreiber")
 
