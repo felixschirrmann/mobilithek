@@ -23,7 +23,7 @@ T = {
     "silver.preise": ("db/2_silver/preise/*.parquet", "true"),
 }
 for n in ["dim_ladepunkt", "dim_betreiber", "dim_abo", "map_ladepunkt_zuordnung", "fct_abruf_luecke",
-          "agg_bestand_monat", "agg_preis_monat"]:
+          "agg_bestand_monat"]:
     T["gold." + n] = (f"db/3_gold/{n}.parquet", "true")
 for n in ["fct_ladevorgang", "fct_status_intervall", "agg_tag_ladepunkt", "agg_monat_ladepunkt"]:
     T["gold." + n] = (f"db/3_gold/{n}/*/*.parquet", "true")

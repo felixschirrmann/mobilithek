@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "transform"))
 import build_gold as bg  # noqa: E402
 
 DBT = "--dbt" in sys.argv
+PREIS_MONAT = () if DBT else ("agg_preis_monat.parquet",)  # dbt: Preise in Gold abgeschaltet (12.12.2026)
 REF = Path(__file__).resolve().parents[1] / "ref"
 RUNNER = Path(__file__).resolve().parents[1] / "transform" / "build_gold_dbt.py"
 from schemas import DIM_LADEPUNKT, DIM_STANDORT, DIM_STATION, GESAMTSTAENDE, PREISE, STATUS_EVENTS, table  # noqa: E402
@@ -181,7 +182,7 @@ def build(root: Path, gold: Path, rebuild=True, tage=3):
         ref = root / "ref"  # eigene Korrekturregel, NUTS-Dateien aus etl/ref
         if not ref.exists():
             ref.mkdir()
-            for f in ("nuts3_de.csv", "nuts3_de_kanten.parquet"):
+            for f in ("nuts3_de.csv", "nuts3_de_kanten.parquet", "einwohner_nuts3_de.csv", "datenanbieter.csv"):
                 shutil.copy(REF / f, ref / f)
             shutil.copy(root / "korrektur.csv", ref / "betreiber_korrektur.csv")
         args = [sys.executable, "-X", "utf8", str(RUNNER), "--gold", str(gold), "--arbeit", str(root / "dbt" / "gold.duckdb"),
@@ -217,13 +218,15 @@ def run_all():
         a = [r for r in rows(gold, "fct_ladevorgang/*/*.parquet", "point_id = 'A'", "beginn")]
         assert len(a) == 2 and a[0]["dauer_min"] == 45 and a[0]["n_ueberbrueckt"] == 1 and a[0]["plausibel"]
         assert a[1]["laeuft"] and a[1]["grund"] == "laeuft"  # 30.11. 9:59, noch offen
-        # Preis zum Beginn, Blockiergebühr getrennt
-        assert (a[0]["kwh_preis"], a[0]["blockier_preis"], a[0]["blockier_ab_min"]) == (0.59, 0.10, 240)
-        print("ok   Überbrückung, Preis, Blockiergebühr")
+        if not DBT:  # dbt: Preise in Gold seit 12.12.2026 abgeschaltet
+            # Preis zum Beginn, Blockiergebühr getrennt
+            assert (a[0]["kwh_preis"], a[0]["blockier_preis"], a[0]["blockier_ab_min"]) == (0.59, 0.10, 240)
+        print("ok   Überbrückung, Preis, Blockiergebühr" if not DBT else "ok   Überbrückung")
 
         assert lv["B"]["grund"] == "zu_kurz" and not lv["B"]["plausibel"]
-        assert lv["B"]["kwh_preis"] == 0.40 and lv["B"]["tageszeitabhaengig"]  # 16 Uhr Ortszeit -> Tagpreis
-        print("ok   zu kurz, Tageszeitpreis")
+        if not DBT:
+            assert lv["B"]["kwh_preis"] == 0.40 and lv["B"]["tageszeitabhaengig"]  # 16 Uhr Ortszeit -> Tagpreis
+        print("ok   zu kurz, Tageszeitpreis" if not DBT else "ok   zu kurz")
 
         c = lv["C"]
         assert c["beginn_vor_abostart"] and c["dauer_min"] == 180 and c["plausibel"] and str(c["datum"]) == "2026-11-29"
@@ -260,7 +263,7 @@ def run_all():
                        "D": "Schnellladepunkt (über 22 bis 149 kW)", "E": "HPC 300-349 kW",
                        "G": "Normalladepunkt (bis 22 kW)"}
         for t in ("fct_ladevorgang/*/*.parquet", "fct_status_intervall/*/*.parquet", "agg_tag_ladepunkt/*/*.parquet",
-                  "agg_monat_ladepunkt/*/*.parquet", "agg_bestand_monat.parquet", "agg_preis_monat.parquet",
+                  "agg_monat_ladepunkt/*/*.parquet", "agg_bestand_monat.parquet", *PREIS_MONAT,
                   "map_ladepunkt_zuordnung.parquet"):
             assert all(r["ladepunkt_kategorie"] for r in rows(gold, t, order="1")), t
         print("ok   Ladepunkt-Kategorie in allen Tabellen")
@@ -273,7 +276,7 @@ def run_all():
         assert next(r for r in m if r["point_id"] == "G")["betreiber_name_quelle"] == "korrektur"
         assert z["A2"]["betreiber_name"] == "Operator GmbH" and lv["A2"]["betreiber_name"] == "Operator GmbH"
         for t in ("fct_ladevorgang/*/*.parquet", "fct_status_intervall/*/*.parquet", "agg_tag_ladepunkt/*/*.parquet",
-                  "agg_monat_ladepunkt/*/*.parquet", "agg_bestand_monat.parquet", "agg_preis_monat.parquet"):
+                  "agg_monat_ladepunkt/*/*.parquet", "agg_bestand_monat.parquet", *PREIS_MONAT):
             assert all(r["betreiber_id"] and r["betreiber_name"] and r["quelle"] for r in rows(gold, t, order="1")), t
         bs = {r["betreiber_name"]: r for r in rows(gold, "dim_betreiber.parquet", order="1")}
         assert bs["Operator GmbH"]["ladepunkte_gemeldet"] == 5 and bs[g_name]["betreiber_ids"] == "DE*GAP"
@@ -290,35 +293,16 @@ def run_all():
 
         b = rows(gold, "agg_bestand_monat.parquet", order="ladepunkt_kategorie")
         assert sum(r["ladepunkte"] for r in b) == 6 and sum(r["dc"] for r in b) == 4
-        p = {(r["quelle"], r["ladepunkt_kategorie"]): r for r in rows(gold, "agg_preis_monat.parquet", order="1")}
-        assert p[("op", "Normalladepunkt (bis 22 kW)")]["kwh_median"] == 0.65  # Stichtag = Stand, nach der Änderung
-        assert p[("op", "Normalladepunkt (bis 22 kW)")]["preisaenderungen"] == 1
-        assert p[("op", "HPC 150-299 kW")]["kwh_median"] == 0.40  # Stichtag 12 Uhr -> Tagpreis
-        print("ok   bestand_monat, preis_monat")
+        if not DBT:
+            p = {(r["quelle"], r["ladepunkt_kategorie"]): r for r in rows(gold, "agg_preis_monat.parquet", order="1")}
+            assert p[("op", "Normalladepunkt (bis 22 kW)")]["kwh_median"] == 0.65  # Stichtag = Stand, nach der Änderung
+            assert p[("op", "Normalladepunkt (bis 22 kW)")]["preisaenderungen"] == 1
+            assert p[("op", "HPC 150-299 kW")]["kwh_median"] == 0.40  # Stichtag 12 Uhr -> Tagpreis
+        else:
+            assert not (gold / "fct_preis.parquet").exists() and not (gold / "agg_preis_monat.parquet").exists()
+        print("ok   bestand_monat" + (", preis_monat" if not DBT else ", keine Preistabellen"))
 
         if DBT:
-            # Preisverlauf: A zwei Abschnitte (Neuveröffentlichung ohne Änderung zählt nicht), B einer
-            fp = rows(gold, "fct_preis.parquet", order="master_id, nr")
-            pa_ = [(r["nr"], r["gueltig_von"], r["gueltig_bis"], r["kwh_preis"], r["ist_aenderung"])
-                   for r in fp if r["master_id"] == "DEOPRE1"]
-            u = lambda d, h: U(d, h).replace(tzinfo=None)
-            assert pa_ == [(1, u(29, 3), u(30, 5), 0.59, False), (2, u(30, 5), None, 0.65, True)], pa_
-            fb = [r for r in fp if r["master_id"] == "DEOPRE2"]
-            assert len(fb) == 1 and fb[0]["kwh_preis"] == 0.40 and fb[0]["tageszeitabhaengig"]
-            assert next(r for r in fp if r["master_id"] == "DEOPRE1")["quelle"] == "op"
-            print("ok   fct_preis: Abschnitte nur bei echter Änderung")
-
-            # Blockiergebühr aus dem Hinweistext: Minute, Bezug Ladeende / ohne Laden
-            bz = {r["master_id"]: (r["minuten_preis"], r["blockier_preis"], r["blockier_ab_min"], r["blockier_bezug"])
-                  for r in fp}
-            assert bz["DEOPRE1"] == (None, 0.10, 240, "Ladebeginn"), bz
-            assert bz["DEOPRE3"] == (None, 0.10, 240, "Ladebeginn"), bz
-            assert bz["DEOPRE4"] == (None, 0.05, 0, "Ladeende"), bz
-            assert bz["DEOPRE5"] == (0.02, 0.08, 0, "ohne Laden"), bz
-            assert (lv["C"]["blockier_preis"], lv["C"]["blockier_ab_min"], lv["C"]["blockier_bezug"]) == (0.10, 240, "Ladebeginn")
-            assert p[("op", "HPC 300-349 kW")]["blockier_bezug"] == "ohne Laden"
-            print("ok   Blockiergebühr aus Hinweistext")
-
             # Feed-Qualität aus den Gesamtständen: Fenster ab 29.11. 13 Uhr bis Stand 30.11. 10 Uhr (21 h)
             ab = {r["quelle"]: r for r in rows(gold, "dim_abo.parquet", order="quelle")}
             o = ab["op"]

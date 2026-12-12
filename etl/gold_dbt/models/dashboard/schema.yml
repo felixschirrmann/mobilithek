@@ -195,3 +195,23 @@ models:
         data_tests: [not_null]
       - name: anteil_status_pct
         data_tests: [not_null]
+
+  - name: dash_datenqualitaet
+    description: >
+      Dashboard D: je Monat und Kachel der Anteil der Ladepunkte im Bestand am Stichtag, für die eine Angabe gemeldet
+      wird (Ladepunkt-Ladeleistung, Statusmeldung, EVSE-ID, BNetzA-ID, Steckertyp, Ladepreis, Mehrwertsteuer), über
+      alle Betreiber, keine Namen. Ladepreis und Mehrwertsteuer aus Silver preise.
+    meta: {export: dash_datenqualitaet.parquet, order_by: "monat, kachel_sort"}
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "monat || ':' || kachel"
+    columns:
+      - name: monat
+        description: "'JJJJ-MM'; Stichtag = Monatsende, im laufenden Monat der Stand."
+        data_tests: [not_null]
+      - name: kachel
+        data_tests: [not_null]
+      - name: anteil_pct
+        description: 100 × zaehler / nenner (Ladepunkte im Bestand), eine Nachkommastelle.
+        data_tests: [not_null]

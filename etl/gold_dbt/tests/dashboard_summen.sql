@@ -7,6 +7,7 @@
 -- A: KPI Ladeleistung stationsbasiert in allen vier Filterwerten gleich.
 -- C: Anzahl je Ladepunktart = Summe der Verteilung der Dauer; Verteilung der Ladepunkt-Tage anteilig 100 %;
 -- Deutschland in dash_ladevorgang_region = Gesamtwert aus dash_ladevorgang.
+-- D: Zähler höchstens Nenner, Anteile zwischen 0 und 100 %.
 {{ config(tags=['nach_tagesweise']) }}
 WITH a AS (
     SELECT datenstand || ' ' || kennzahl || ' ' || metrik AS was,
@@ -90,7 +91,8 @@ lvd AS (
     FROM {{ ref('dash_ladevorgang') }} w
     LEFT JOIN {{ ref('dash_ladevorgang_region') }} r ON r.ebene = 'Deutschland' AND r.ladepunktart = w.ladepunktart
     WHERE w.anzeige = 'Wert' AND w.kennzahl = 'Ladevorgänge' AND w.masz = 'Anzahl'
-)
+),
+dq AS (SELECT monat || ' ' || kachel AS was, zaehler, nenner, anteil_pct FROM {{ ref('dash_datenqualitaet') }})
 SELECT 'A' AS tabelle, was, teile - ganzes AS diff
 FROM a WHERE abs(teile - ganzes) > 1e-9 * greatest(1, abs(ganzes))   -- Rundung bei großen Summen
 UNION ALL
@@ -118,3 +120,6 @@ UNION ALL
 SELECT 'C Verteilung', was, teile - 100 FROM lva WHERE abs(teile - 100) > 1e-6
 UNION ALL
 SELECT 'C Deutschland', ladepunktart, coalesce(teile, 0) - ganzes FROM lvd WHERE teile IS NULL OR teile <> ganzes
+UNION ALL
+SELECT 'D Anteil', was, zaehler - nenner FROM dq
+WHERE zaehler > nenner OR zaehler < 0 OR anteil_pct NOT BETWEEN 0 AND 100

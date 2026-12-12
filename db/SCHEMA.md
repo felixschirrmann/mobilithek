@@ -7,7 +7,7 @@ Grundlage: Bestandsaufnahme aller bisher gelieferten Rohdaten
 - dynamisch: 38 Betreiber, 7.354 Pakete, rund 528.000 Statusmeldungen (ca. 1 Stunde)
 - noch ohne Daten: evry (dyn/stat), k_u_l_rudnick_stat, parklade (HTTP 404), 17 beantragte Abos
 
-Legende: ✅ in echten Daten belegt (Zahl = Angebote, die das Feld füllen / Angebote mit Daten dieser Art; Abschnitt 3: Stand 11.12.2026, 44 Angebote mit Stammdaten, 39 mit dyn-Daten; täglich neu berechnet von `scripts/abdeckung_schema.py`) · ⚠️ Annahme · ❓ Entscheidung offen
+Legende: ✅ in echten Daten belegt (Zahl = Angebote, die das Feld füllen / Angebote mit Daten dieser Art; Abschnitt 3: Stand 12.12.2026, 44 Angebote mit Stammdaten, 39 mit dyn-Daten; täglich neu berechnet von `scripts/abdeckung_schema.py`) · ⚠️ Annahme · ❓ Entscheidung offen
 
 ---
 
@@ -50,7 +50,6 @@ flowchart LR
     iabo(["int_abo"])
     ilp(["int_lp … int_master<br/>realer Ladepunkt"])
     imon(["int_monate, int_bestand"])
-    ipr(["int_preis_zeile, int_preis_stand"])
   end
   subgraph G["3_gold"]
     abo["dim_abo"]
@@ -63,8 +62,6 @@ flowchart LR
     glp["dim_ladepunkt"]
     map["map_ladepunkt_zuordnung"]
     betr["dim_betreiber"]
-    fp["fct_preis"]
-    pm["agg_preis_monat"]
     best["agg_bestand_monat"]
   end
   dyn -- parse_dyn --> ev
@@ -78,23 +75,20 @@ flowchart LR
   iabo --> ilp
   slp --> imon
   ilp --> imon
-  pr --> ipr
   ev -- "direkt, je Tag" --> si
   iabo --> abo & si & lv
-  ilp --> si & lv & tag & std & glp & map & betr & fp & pm & best
-  ipr --> lv & fp
-  imon --> pm & best
+  ilp --> si & lv & tag & std & glp & map & betr & best
+  imon --> best
   lue --> si
   si --> lv & tag & std & glp
   lv --> tag & mon
   tag --> mon
-  fp --> pm
   classDef neben stroke-dasharray: 5 4
-  class cfg,ref,iabo,ilp,imon,ipr neben
+  class cfg,ref,iabo,ilp,imon neben
 ```
 
 Kurz: **Bestand und Stammdaten** in Gold kommen aus stat, **Status, Ladevorgänge und Auslastung** aus dyn (mit
-Merkmalen aus stat), **Preise** aus beiden (dyn vor stat). Fast alles läuft über den realen Ladepunkt (`int_master`,
+Merkmalen aus stat). **Preise** (Silver `preise`, dyn und stat) wertet Gold seit 12.12.2026 nicht mehr aus (4.7). Fast alles läuft über den realen Ladepunkt (`int_master`,
 `master_id`); nur `fct_status_intervall` (Silver `status_events`) und `fct_abruf_luecke` (Abrufprotokoll) lesen ihre
 Quelle direkt. `dim_ladepunkt` nimmt zusätzlich den aktuellen Status aus `fct_status_intervall` und wird deshalb als
 letztes gebaut. Herkunft je Gold-Tabelle: Abschnitt 6.
@@ -380,7 +374,12 @@ Nach Höchstleistung `max_power_kw`, in jeder gold-Tabelle mit Ladepunkten als S
 
 AC/DC steht zusätzlich in `current_type`.
 
-### 4.7 Preise in 3_gold ✅
+### 4.7 Preise in 3_gold (abgeschaltet seit 12.12.2026)
+**Seit 12.12.2026 rechnet Gold keine Preise mehr:** `fct_preis`, `agg_preis_monat` und die Preisspalten in
+`fct_ladevorgang` sind entfernt, weil das Dashboard Preise bewusst nicht auswertet (Datenstand zu uneinheitlich).
+Silver `preise` bleibt unverändert. Das Dashboard prüft nur, ob Preis und Steuersatz gemeldet werden, direkt aus
+Silver (`dash_datenqualitaet`, 6.16). Die Regeln unten beschreiben den Stand bis dahin (Code im Git-Verlauf).
+
 - Maßgeblich ist der Preis, der **zu Beginn** des Ladevorgangs galt (inkl. Tageszeit). `agg_preis_monat` nimmt den
   Preis zum Stichtag (Monatsende bzw. Stand) um 12 Uhr Ortszeit.
 - dyn-Preis vor stat-Preis; gibt es zum Zeitpunkt noch keinen, gilt der erste bekannte.
@@ -585,7 +584,7 @@ Tabellennamen (seit 30.11.2026): **`dim_`** = Stammdaten (wer/was/wo), **`fct_`*
 Achtung: `dim_ladepunkt` gibt es in beiden Schichten – in 2_silver mit Verlauf je Angebot, in 3_gold ein Eintrag
 je realem Ladepunkt ohne Dubletten.
 
-Übersicht; alle Spalten je Tabelle in 6.1–6.14 weiter unten.
+Übersicht; alle Spalten je Tabelle in 6.1–6.16 weiter unten. Bis 12.12.2026 gab es außerdem `fct_preis` und `agg_preis_monat` (4.7).
 
 | Tabelle | Herkunft | Ablage | Inhalt |
 |---|---|---|---|
@@ -595,13 +594,11 @@ je realem Ladepunkt ohne Dubletten.
 | `map_ladepunkt_zuordnung` | **stat** | `map_ladepunkt_zuordnung.parquet` | jede (quelle, point_id) → `master_id`, Betreiber, `ist_stammquelle`, `ist_statusquelle` (Betreiber mit dyn-Daten vor Sammelanbieter) |
 | `dim_betreiber` | **stat** | `dim_betreiber.parquet` | je `betreiber_name`: Herkunft des Namens, Ladepunkte (gemeldet/gesamt), Betreiber-IDs, Quellen, Anzahl gemeldeter Namensvarianten und die 5 häufigsten |
 | `fct_status_intervall` | **dyn** (`status_events`), Merkmale aus stat | `fct_status_intervall/datum=…/` | je Ladepunkt und Tag: Status, Kategorie, `seit` (echte Meldung), `von`/`bis` (an Mitternacht und Abostart geschnitten), `dauer_s`, `luecke_s`, `offen`, `letztes` |
-| `fct_ladevorgang` | **dyn**, Merkmale aus stat, Preise dyn vor stat | `fct_ladevorgang/datum=…/` | Beginn, Ende, `dauer_min`, `laeuft`, `beginn_vor_abostart`, `charging_s`/`occupied_s`, `n_ueberbrueckt`, `plausibel`, `grund`, Preise zum Beginn (4.7); Datum = Tag des Beginns (frühestens Abostart) |
-| `fct_preis` | **dyn + stat** (Silver `preise`, dyn vor stat) | `fct_preis.parquet` | je realem Ladepunkt ein Abschnitt je echter Preisänderung: `nr`, `gueltig_von`/`gueltig_bis`, `ist_aenderung`, Preisquelle (`quelle`, `point_id`, `preis_quelle` dyn/stat), kWh-, Minuten-, Blockier- und Grundpreis, `blockier_ab_min`, `blockier_bezug`, `tageszeitabhaengig` (12 Uhr), Betreiber, Kategorie, `zugang_hinweis` (4.7) |
+| `fct_ladevorgang` | **dyn**, Merkmale aus stat | `fct_ladevorgang/datum=…/` | Beginn, Ende, `dauer_min`, `laeuft`, `beginn_vor_abostart`, `charging_s`/`occupied_s`, `n_ueberbrueckt`, `plausibel`, `grund`; Datum = Tag des Beginns (frühestens Abostart) |
 | `agg_tag_ladepunkt` | **dyn**, Merkmale aus stat | `agg_tag_ladepunkt/datum=…/` | Anzahl (un)plausible Ladevorgänge, mittlere/mediane Dauer, Ladezeit h, `auslastung_pct` (belegt / (frei + belegt)), `ladend_pct`, Ausfall- und unbekannt-Stunden, `abdeckung_pct`, Sekunden je Kategorie, `tag_abgeschlossen` |
 | `agg_stunde` | **dyn**, Merkmale aus stat | `agg_stunde.parquet` | je Tag, Stunde (Ortszeit), Kategorie und Zugangshinweis: Sekunden je Statuskategorie aller Statusquellen (ohne Dubletten), `n_ladepunkte` (6.14) |
 | `agg_monat_ladepunkt` | **dyn**, Merkmale aus stat | `agg_monat_ladepunkt/monat=…/` | wie Tag, je Monat summiert; Dauer-Mittel/Median aus den Ladevorgängen des Monats |
 | `agg_bestand_monat` | **stat** | `agg_bestand_monat.parquet` | je Monat (Stichtag Monatsende bzw. Stand), Quelle, Betreiber (ID + Name), Bundesland, Kategorie: Ladepunkte, AC, DC, Leistung kW, Typ 2 / CCS / CHAdeMO / Schuko, Zu- und Abgänge (erster Monat einer Quelle = Ausgangsbestand, ohne Zugänge), je `zugang_hinweis` |
-| `agg_preis_monat` | **dyn + stat** (aus `fct_preis`) | `agg_preis_monat.parquet` | je Monat, Quelle, Betreiber (ID + Name), Kategorie: Ladepunkte, mit Preis, kWh-Preis Median/Min/Max, Anteil und Median Minutenpreis, Anteil/Median/ab-Minute/Bezug Blockiergebühr, Grundpreis, Anteil tageszeitabhängig, Preisänderungen, Änderung kWh-Median zum Vormonat; aus `fct_preis`, je `zugang_hinweis`, Preisänderungen je realem Ladepunkt (4.7) |
 | `dash_ladepunkt` | aus `dim_ladepunkt` | `dash_ladepunkt.parquet` | Dashboard A im Langformat: Bestand aktuell und je Monatsende, KPIs (Ladepunkte, Ladestationen, Ladestandorte, Ladeleistung, Ø je Ladepunkt, Ladeleistung stationsbasiert) je Ladepunktart und Aufteilung nach Ladepunktart (6.13) |
 | `dash_ladepunkt_rang` | aus `dim_ladepunkt` | `dash_ladepunkt_rang.parquet` | Dashboard A: Top 10 Betreiber, Datenanbieter und Betreiber je Datenanbieter nach Anzahl bzw. Ladeleistung (6.13) |
 | `dash_ladepunkt_kreis` | aus `dim_ladepunkt` | `dash_ladepunkt_kreis.parquet` | Dashboard A, Karte: Anzahl und Ladeleistung je Kreis, absolut und je 10.000 Einwohner (6.13) |
@@ -609,6 +606,7 @@ je realem Ladepunkt ohne Dubletten.
 | `dash_status_gruppe` | aus `dim_ladepunkt`, `agg_tag_ladepunkt`, `dash_ladepunkt_rang` | `dash_status_gruppe.parquet` | Dashboard B: wie `dash_status` je Bundesland, Kreis und Betreiber, nur Zeitraum Gesamt (6.13) |
 | `dash_status_betreiber` | aus `dim_ladepunkt`, `agg_tag_ladepunkt`, `dash_ladepunkt_rang` | `dash_status_betreiber.parquet` | Dashboard B, Rangliste: Anteil frei, belegt, außer Betrieb, unbekannt je Betreiber, Tageszeit und Ladepunktart, nur Zeitraum Gesamt (6.13) |
 | `dash_status_stunde` | aus `agg_stunde` | `dash_status_stunde.parquet` | Dashboard B, Tagesverlauf: Anteil je Status an der erfassten Statuszeit je Stunde, für alle Tage, Mo–Fr, Sa–So und je Wochentag (6.13) |
+| `dash_datenqualitaet` | aus `dim_ladepunkt`, `agg_tag_ladepunkt`, Silver `preise` | `dash_datenqualitaet.parquet` | Dashboard D: je Monat und Kachel Anteil der Ladepunkte mit gemeldeter Angabe (6.16) |
 
 Zwischenstände (nicht im Abgleich zum Laptop): `db/_dbt/` – Arbeits-DB `gold.duckdb` (alle Modelle, auch die
 tagesweisen Tabellen über alle Tage), Dateiindex `status_dateien.parquet`, `dbt_target/` (Manifest, Logs).
@@ -754,7 +752,7 @@ Schlüssel: (`datum`, `quelle`, `point_id`, `von`). Partition `datum=JJJJ-MM-TT/
 
 ### 6.7 `fct_ladevorgang` (dyn) – eine Zeile je Ladevorgang
 Schlüssel: (`quelle`, `point_id`, `beginn`). Partition `datum=…/` = Tag des Beginns (frühestens Abostart). Regeln
-in 4.4 und 4.5; Preise zum Beginn nach 4.7.
+in 4.4 und 4.5. Preisspalten bis 12.12.2026 (4.7).
 
 | Spalte | Typ | Bedeutung | Herkunft |
 |---|---|---|---|
@@ -771,28 +769,8 @@ in 4.4 und 4.5; Preise zum Beginn nach 4.7.
 | luecke_s | DOUBLE | Sekunden in Abruflücken | abgeleitet |
 | grund | VARCHAR | warum nicht gezählt: `zu_kurz` (< 2 min), `luecke`, `laeuft`; leer = plausibel | abgeleitet |
 | plausibel | BOOLEAN | zählt als Ladevorgang (`grund` leer) | abgeleitet |
-| preis_quelle | VARCHAR | Herkunft der Preise: `dyn` oder `stat`; leer ohne bekannten Preis | dyn / stat |
-| kwh_preis | DOUBLE | Preis je kWh zum Beginn, wie gemeldet | dyn / stat |
-| minuten_preis | DOUBLE | Preis je Minute ab Minute 0 | dyn / stat |
-| blockier_preis, blockier_ab_min | DOUBLE, INTEGER | Blockiergebühr (4.7) und die Minute X, ab der sie gilt | dyn / stat |
-| blockier_bezug | VARCHAR | wovon aus X zählt: `Ladebeginn`, `Ladeende`, `ohne Laden` (4.7); leer = keine Blockiergebühr | dyn / stat |
-| grundpreis | DOUBLE | Grundpreis bzw. Pauschale je Ladevorgang | dyn / stat |
-| tageszeitabhaengig | BOOLEAN | Preis hängt von der Uhrzeit ab; die Werte gelten zur Uhrzeit des Beginns | dyn / stat |
 
-### 6.8 `fct_preis` (stat + dyn) – eine Zeile je Preisabschnitt eines realen Ladepunkts
-Schlüssel: (`master_id`, `nr`). Regeln in 4.7.
-
-| Spalte | Typ | Bedeutung | Herkunft |
-|---|---|---|---|
-| master_id, betreiber_id, betreiber_name, ladepunkt_kategorie, current_type, zugang_hinweis | siehe oben | gemeinsame Spalten (Abschnitt „Gemeinsame Spalten der Gold-Tabellen“) | |
-| nr | BIGINT | laufende Nummer des Abschnitts je Ladepunkt (1 = erster bekannter Preis) | abgeleitet |
-| gueltig_von | TIMESTAMPTZ | ab hier gilt der Preis; der erste Abschnitt gilt auch für die Zeit davor | dyn / stat |
-| gueltig_bis | TIMESTAMPTZ | Beginn des nächsten Abschnitts; leer = gilt noch | abgeleitet |
-| ist_aenderung | BOOLEAN | echte Preisänderung (`nr` > 1, gleiche Herkunft wie davor); der einmalige Wechsel von stat zu dyn zählt nicht | abgeleitet |
-| quelle, point_id | VARCHAR | Preisquelle: die Stammquelle, wenn sie Preise liefert, sonst die Statusquelle | dyn / stat |
-| preis_quelle | VARCHAR | `dyn` oder `stat` | dyn / stat |
-| kwh_preis, minuten_preis, blockier_preis, blockier_ab_min, blockier_bezug, grundpreis | DOUBLE, INTEGER, VARCHAR | wie in 6.7, Werte um 12 Uhr Ortszeit | dyn / stat |
-| tageszeitabhaengig | BOOLEAN | es gibt Preiszeilen mit Tageszeitfenster | dyn / stat |
+### 6.8 `fct_preis` – abgeschaltet seit 12.12.2026 (4.7)
 
 ### 6.9 `agg_tag_ladepunkt` (dyn) – eine Zeile je Angebotszeile und Tag
 Schlüssel: (`datum`, `quelle`, `point_id`). Partition `datum=…/`. Nur Angebotszeilen mit Statusdaten an diesem Tag.
@@ -850,23 +828,7 @@ Quelle geliefert wurden; `quelle` ist die Stammquelle. Merkmale (Betreiber, Bund
 | typ2, ccs, chademo, schuko | INTEGER | Ladepunkte mit diesem Stecker (ein Ladepunkt kann mehrere haben) | stat |
 | zugaenge, abgaenge | INTEGER | neu bzw. nicht mehr geliefert gegenüber dem Vormonat; im ersten Monat einer Quelle keine Zugänge (Ausgangsbestand) | stat |
 
-### 6.12 `agg_preis_monat` (stat + dyn) – eine Zeile je Monat, Quelle, Betreiber, Kategorie und Zugangshinweis
-Schlüssel: alle Spalten bis `zugang_hinweis`. Preis je realem Ladepunkt zum Stichtag aus `fct_preis` (6.8).
-
-| Spalte | Typ | Bedeutung | Herkunft |
-|---|---|---|---|
-| monat, stichtag | VARCHAR, TIMESTAMPTZ | wie in 6.11 | abgeleitet |
-| quelle, betreiber_id, betreiber_name, ladepunkt_kategorie, zugang_hinweis | VARCHAR | Gruppierung (gemeinsame Spalten) | stat |
-| ladepunkte | BIGINT | Bestand zum Stichtag | stat |
-| mit_preis | BIGINT | davon mit bekanntem Preis | dyn / stat |
-| kwh_median, kwh_min, kwh_max | DOUBLE | kWh-Preis über die Ladepunkte mit Preis | dyn / stat |
-| minutenpreis_anteil_pct, minutenpreis_median | DOUBLE | Anteil (%) mit Minutenpreis ab Minute 0 und dessen Median | dyn / stat |
-| blockier_anteil_pct, blockier_median, blockier_ab_min_median | DOUBLE | Anteil (%) mit Blockiergebühr, ihr Median und der Median der Minute, ab der sie gilt | dyn / stat |
-| blockier_bezug | VARCHAR | häufigster Bezug der Blockiergebühr in der Gruppe (4.7) | dyn / stat |
-| grundpreis_median | DOUBLE | Median des Grundpreises (nur Ladepunkte mit Grundpreis über 0) | dyn / stat |
-| tageszeit_anteil_pct | DOUBLE | Anteil (%) mit tageszeitabhängigem Preis | dyn / stat |
-| preisaenderungen | INTEGER | echte Preisänderungen (`fct_preis.ist_aenderung`) mit Beginn im Monat | abgeleitet |
-| kwh_median_aenderung | DOUBLE | Änderung des kWh-Medians gegenüber dem Vormonat derselben Gruppe | abgeleitet |
+### 6.12 `agg_preis_monat` – abgeschaltet seit 12.12.2026 (4.7)
 
 ### 6.13 `dash_ladepunkt`, `dash_ladepunkt_rang`, `dash_ladepunkt_kreis`, `dash_status`, `dash_status_gruppe`, `dash_status_betreiber`, `dash_status_stunde` – fertig gerechnet für das Dashboard
 Langformat: jede Kombination der Dashboard-Filter ist eine Zeile mit fertigem `wert`; das Dashboard filtert nur.
@@ -944,3 +906,31 @@ Stammquelle (wie `dim_ladepunkt`). Summe über die Stunden eines Tages = Sekunde
 | erfasst_s | DOUBLE | Summe der vier Kategorien | dyn |
 | stunde_s | DOUBLE | Länge der Stunde (3.600; laufende Stunde bis zum Stand) | abgeleitet |
 | stunde_abgeschlossen, tag_abgeschlossen | BOOLEAN | Stunde bzw. Tag liegt vollständig vor dem Stand | abgeleitet |
+
+### 6.16 `dash_datenqualitaet` – Datenqualität im Dashboard (seit 12.12.2026)
+Eine Zeile je Monat und Kachel: Anteil der Ladepunkte, für die eine Angabe gemeldet wird, über alle Betreiber (keine
+Namen). Monate ab `dashboard_ab`; Stichtag = Monatsende, im laufenden Monat der Stand. Nenner = Bestand am Stichtag
+aus `dim_ladepunkt` (`erstmals` ≤ Stichtag, nicht vorher `entfernt`), Merkmale ohne Historie (heutiger Stand).
+
+| Kachel | Zähler |
+|---|---|
+| Ladepunkt-Ladeleistung in kW | `max_power_kw` > 0 |
+| Statusmeldung | Statuszeit an abgeschlossenen Tagen des Monats erfasst (6.9 `erfasst_s` > 0, Statusquelle) |
+| EVSE-ID | `evse_id` gesetzt (EVSE-Feld, Format nicht geprüft) |
+| BNetzA-ID | `bnetza_id` gesetzt |
+| Steckertyp | `connectors` gesetzt |
+| Ladepreis | eine Quelle des Ladepunkts (6.4) hat bis zum Stichtag eine Preiszeile mit Wert (Silver `preise`) |
+| Minutenpreis | dasselbe mit `pricePerMinute` ab Minute 0 und Bezug Ladebeginn (Regel wie bis 12.12. in `fct_preis`, 4.7) |
+| Blockiergebühr | dasselbe mit `pricePerMinute` > 0 ab Minute > 0 oder Bezug Ladeende / ohne Laden (auch aus `price_note`, 4.7) |
+| Mehrwertsteuer | dasselbe mit `tax_rate` |
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| monat | VARCHAR | `JJJJ-MM` |
+| laufend | BOOLEAN | laufender Monat |
+| stichtag | DATE | Monatsende bzw. Tag des Stands |
+| erster_tag, letzter_tag | DATE | abgeschlossene Tage mit Statuszeit im Monat |
+| kachel, kachel_sort | VARCHAR, INTEGER | siehe oben |
+| zaehler, nenner | BIGINT | Ladepunkte mit Angabe bzw. im Bestand |
+| anteil_pct | DOUBLE | 100 × Zähler / Nenner, eine Nachkommastelle |
+| stand | TIMESTAMP | Stand in Ortszeit |

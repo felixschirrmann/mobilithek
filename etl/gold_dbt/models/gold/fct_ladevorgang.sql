@@ -1,6 +1,6 @@
 -- Ladevorgänge mit Beginn an den Tagen av_von..av_bis: zusammenhängende Folge charging/occupied,
 -- Unterbrechungen unter var('bruecke_s') überbrückt. Gelesen werden die Intervalle ab dem Vortag bis 2 Tage danach.
--- Plausibel, wenn abgeschlossen, Dauer mindestens min_s und keine Abruflücke; Preise zum Beginn.
+-- Plausibel, wenn abgeschlossen, Dauer mindestens min_s und keine Abruflücke.
 {{ config(materialized='incremental', incremental_strategy='append', tags=['tagesweise'],
           pre_hook="{{ tage_loeschen('av') }}") }}
 {%- set von, bis = var('av_von'), var('av_bis') %}
@@ -36,19 +36,12 @@ WITH pc AS (SELECT * RENAME (quelle AS betreiber) FROM {{ ref('fct_status_interv
                         WHEN epoch(s.bis_max - s.beginn) < {{ var('min_s') }} THEN 'zu_kurz'
                         WHEN s.luecke_s > 0 THEN 'luecke' END AS grund
             FROM s JOIN {{ ref('int_abo') }} ab USING (betreiber))
-        WHERE datum BETWEEN DATE '{{ von }}' AND DATE '{{ bis }}'),
-     pz_in AS MATERIALIZED (
-        SELECT row_number() OVER () AS id, betreiber, point_id, beginn AS t,
-               CAST(timezone('{{ tz }}', beginn) AS TIME) AS t_tag FROM lv),
-     pz_out AS ({{ preise_zu('pz_in') }})
+        WHERE datum BETWEEN DATE '{{ von }}' AND DATE '{{ bis }}')
 SELECT lv.datum, z.master_id, coalesce(z.ist_statusquelle, false) AS ist_statusquelle,
        coalesce(k.ladepunkt_kategorie, 'unbekannt') AS ladepunkt_kategorie, k.current_type, k.zugang_hinweis,
        lv.betreiber AS quelle, lv.point_id, k.betreiber_id, k.betreiber_name,
-       lv.* EXCLUDE (datum, betreiber, point_id), lv.grund IS NULL AS plausibel,
-       p.preis_quelle, p.kwh_preis, p.minuten_preis, p.blockier_preis, p.blockier_ab_min, p.blockier_bezug, p.grundpreis,
-       p.tageszeitabhaengig
-FROM lv JOIN pz_in i ON i.betreiber = lv.betreiber AND i.point_id = lv.point_id AND i.t = lv.beginn
-LEFT JOIN pz_out p USING (id)
+       lv.* EXCLUDE (datum, betreiber, point_id), lv.grund IS NULL AS plausibel
+FROM lv
 LEFT JOIN {{ ref('int_zuordnung') }} z ON z.betreiber = lv.betreiber AND z.point_id = lv.point_id
 LEFT JOIN (SELECT l.betreiber, l.point_id, l.ladepunkt_kategorie, l.current_type, l.zugang_hinweis, b.betreiber_id, b.betreiber_name
            FROM {{ ref('int_lp') }} l LEFT JOIN {{ ref('int_bz') }} b USING (betreiber, point_id)) k
