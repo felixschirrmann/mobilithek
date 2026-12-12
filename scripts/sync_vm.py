@@ -135,11 +135,12 @@ RUECKSTAND_STUNDEN = 4     # so viele volle Stunden in Folge muss der Rückstand
 RUECKSTAND_MIN = 60        # ... und zuletzt mindestens so viele Minuten betragen
 
 
-def windows_meldung(text: str) -> None:
-    """Sprechblase rechts unten (15 s), ohne Konsolenfenster."""
+def windows_meldung(text: str, art: str = "Warning") -> None:
+    """Sprechblase rechts unten (15 s), ohne Konsolenfenster. art: Warning oder Info."""
+    symbol = "Information" if art == "Info" else art
     ps = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
-          "$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Warning;"
-          "$n.Visible=$true;$n.ShowBalloonTip(15000,'Mobilithek',$env:MOBILITHEK_MELDUNG,'Warning');"
+          f"$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::{symbol};"
+          f"$n.Visible=$true;$n.ShowBalloonTip(15000,'Mobilithek',$env:MOBILITHEK_MELDUNG,'{art}');"
           "Start-Sleep 16;$n.Dispose()")
     try:
         subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
