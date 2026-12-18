@@ -4,6 +4,21 @@ Sammelt die nach AFIR veröffentlichten Daten öffentlicher Ladepunkte aus der
 [Mobilithek](https://mobilithek.info) und leitet daraus **Ladevorgänge, Ladedauer, Auslastung, Bestand und
 Preise** ab – je Ladepunkt, Tag und Monat, gegliedert nach Betreiber, Bundesland und Leistungsklasse.
 
+## Datenstand
+
+Stand 17.12.2026:
+
+| | |
+|---|---|
+| Zeitraum | gesammelt wird seit dem 29.11.2026; erster vollständiger Tag ist der 30.11.2026 |
+| Ladepunkte | rund 209.500 aktuell gemeldete, davon 204.600 mit Statusmeldungen |
+| Betreiber | rund 1.800, aus 45 Datenangeboten der Mobilithek |
+| Ladevorgänge | rund 4,8 Millionen |
+
+- **Keine älteren Daten:** Die Mobilithek liefert nur aktuelle Meldungen. Der erste vollständige Monat ist Dezember 2026.
+- **Bekannte Lücke:** Einige Betreiber veröffentlichen schneller, als der Collector abrufen kann. Ein Teil ihrer
+  Meldungen fehlt; Statuszeiten und Ladevorgänge sind für sie unzuverlässig.
+
 ## Ablauf
 
 ```
