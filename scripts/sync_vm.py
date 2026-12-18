@@ -23,6 +23,8 @@ Ziel-VM: Umgebungsvariable MOBILITHEK_VM oder Datei config/vm_host.txt (z. B. "u
 - db/mobilithek.duckdb:    Abfrage-Datenbank mit Views auf 3_gold und 2_silver (serve/abfrage_db.py), neu bei neuen Tabellen.
 - db/SCHEMA.md:            einmal am Tag nach dem Spiegeln die Zahlen hinter den Silver-Spalten neu berechnen
                            (scripts/abdeckung_schema.py); nur die Arbeitskopie, Commit von Hand.
+- BETRIEB.md (nur lokal):  nach jedem Spiegeln den Zahlenblock im Datenstand neu berechnen (scripts/betrieb_zahlen.py);
+                           geschrieben wird nur, wenn sich eine gerundete Zahl geändert hat.
 """
 from __future__ import annotations
 
@@ -127,6 +129,23 @@ def schema_zahlen() -> None:
         log.info("SCHEMA.md-Abdeckung: %s", (r.stdout.strip().splitlines() or ["?"])[-1])
     else:  # Sync selbst ist trotzdem gelungen; morgen bzw. im nächsten Lauf erneut
         log.warning("SCHEMA.md-Abdeckung fehlgeschlagen: %s", r.stderr.strip()[-500:])
+
+
+def betrieb_zahlen() -> None:
+    """Zahlenblock in BETRIEB.md aktualisieren (scripts/betrieb_zahlen.py); ein Fehler lässt den Sync nicht scheitern."""
+    if not (BASE / "BETRIEB.md").exists():  # nur lokal, nicht im Repo
+        return
+    try:
+        r = subprocess.run([sys.executable, str(BASE / "scripts" / "betrieb_zahlen.py")], capture_output=True,
+                           text=True, encoding="utf-8", creationflags=NO_WINDOW, timeout=180,
+                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    except subprocess.TimeoutExpired:
+        log.warning("BETRIEB.md-Zahlen: nach 180 s abgebrochen")
+        return
+    if r.returncode != 0:
+        log.warning("BETRIEB.md-Zahlen fehlgeschlagen: %s", r.stderr.strip()[-500:])
+    elif "aktualisiert" in r.stdout:
+        log.info("BETRIEB.md-Zahlen aktualisiert")
 
 
 GOLD_MAX_ALTER = 2 * 3600  # Gold älter als 2 h: Parser steht vermutlich (Lauf alle 15 min)
@@ -329,6 +348,7 @@ def main() -> int:
         warnung |= rueckstand_pruefen()
         abfrage_db()
         schema_zahlen()
+        betrieb_zahlen()
 
     msg = (f"{len(get)} Dateien geholt, {len(tails)} Protokolle ergänzt, {removed} gelöscht"
            f"{'' if mirror else ' (Tabellen übersprungen: Parser läuft)'}, {time.monotonic() - t0:.0f}s")
