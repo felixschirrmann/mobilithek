@@ -1,8 +1,10 @@
 # Mobilithek – AFIR-Ladedaten auswerten
 
 Sammelt die nach AFIR veröffentlichten Daten öffentlicher Ladepunkte aus der
-[Mobilithek](https://mobilithek.info) und leitet daraus **Ladevorgänge, Ladedauer, Auslastung, Bestand und
-Preise** ab – je Ladepunkt, Tag und Monat, gegliedert nach Betreiber, Bundesland und Leistungsklasse.
+[Mobilithek](https://mobilithek.info) und leitet daraus **Ladevorgänge, Ladedauer, Auslastung und Bestand** ab –
+je Ladepunkt, Tag und Monat, gegliedert nach Betreiber, Bundesland und Leistungsklasse.
+
+Ergebnisse, monatlich aktualisiert: **[Dashboard](https://felixschirrmann.github.io/mobilithek-dashboard/)**
 
 ## Datenstand
 
@@ -28,15 +30,18 @@ Mobilithek ─jede Minute─▶ Collector ─▶ 1_bronze ─alle 15 min─▶ P
                                           └─▶ Tagesarchive ─▶ Aufräumen (lose Pakete 3 Tage, Archive 60 Tage)
                           └────────────────────────────────┬────────────────────────────────────────┘
                                                 Sync (optional): Kopie auf einem zweiten Rechner
+                                                           │ monatlich
+                                                           └─▶ Dashboard (GitHub Pages)
 ```
 
-| Schritt | Programm | Takt | Dauer (≈ 194.000 Pakete/Tag) |
+| Schritt | Programm | Takt | Dauer (Dezember 2026, ≈ 390.000 bis 450.000 Pakete/Tag) |
 |---|---|---|---|
-| Collector | `etl/extract/collector.py` | jede Minute | ≤ 50 s |
-| Parser | `etl/transform/parse_stat.py`, `parse_dyn.py` | alle 15 min | ≈ 50 s |
-| Gold (dbt) | `etl/transform/build_gold_dbt.py` → `etl/gold_dbt` | direkt danach | ≈ 45 s (Neuaufbau ≈ 1,5 min je 3 Tage) |
-| Tagesarchiv + Aufräumen | `vm/tagesarchiv.py`, `vm/rohdaten_aufraeumen.sh` | täglich 00:30 UTC | ≈ 1–2 min |
-| Sync zur Kopie | `scripts/sync_vm.py` | alle 30 min, wenn die Kopie läuft | 1 min; nach einer Woche Pause ≈ 10–15 min |
+| Collector | `etl/extract/collector.py` | jede Minute; Abos mit sehr vielen Paketen ohne Pause (Dauerabruf) | ≤ 50 s |
+| Parser | `etl/transform/parse_stat.py`, `parse_dyn.py` | alle 15 min | ≈ 1,5 min |
+| Gold (dbt) | `etl/transform/build_gold_dbt.py` → `etl/gold_dbt` | direkt danach | ≈ 2,5 min |
+| Tagesarchiv + Aufräumen | `vm/tagesarchiv.py`, `vm/rohdaten_aufraeumen.sh` | täglich 00:30 UTC | ≈ 12–14 min |
+| Sync zur Kopie | `scripts/sync_vm.py` | alle 30 min, wenn die Kopie läuft | ≈ 3–4 min; nach einem Tag Pause ≈ 1 h |
+| Dashboard | `scripts/dashboard_veroeffentlichen.py` | monatlich, sobald der Vormonat vollständig ist | ≈ 3–5 min |
 
 Gespeichert wird dateibasiert nach dem Medallion-Muster: Parquet-Dateien, abgefragt mit DuckDB, ohne
 Datenbankserver.
@@ -44,13 +49,14 @@ Datenbankserver.
 | Schicht | Inhalt |
 |---|---|
 | `1_bronze` | Rohantworten der Mobilithek, unverändert (`pakete/`: lose der letzten Tage, `archiv/`: eine tar-Datei je Abo und Tag), plus Abrufprotokoll (Grundlage der Lückenerkennung) |
-| `2_silver` | Stammdaten (Standort, Säule, Ladepunkt, Preise) mit Gültigkeitszeitraum; dynamisch nur Statusänderungen |
-| `3_gold` | `dim_` Stammdaten (Ladepunkt, Betreiber, Abo), `fct_` Ereignisse (Statusintervalle, Ladevorgänge, Preisverlauf, Abruflücken), `agg_` Tages-/Monatswerte je Ladepunkt, Bestand und Preise je Monat, `map_` Zuordnung der Angebote zu realen Ladepunkten |
+| `2_silver` | Stammdaten (Standort, Säule, Ladepunkt) mit Gültigkeitszeitraum, Preise; dynamisch nur Statusänderungen |
+| `3_gold` | `dim_` Stammdaten (Ladepunkt, Betreiber, Abo), `fct_` Ereignisse (Statusintervalle, Ladevorgänge, Abruflücken), `agg_` Tages-/Monatswerte je Ladepunkt, Statuszeit je Stunde, Bestand je Monat, `map_` Zuordnung der Angebote zu realen Ladepunkten, `dash_` fertig gerechnete Werte für das Dashboard |
 
 Regeln und Tabellenaufbau stehen in [`db/SCHEMA.md`](db/SCHEMA.md), unter anderem:
 
 - **Ladevorgang:** zusammenhängende Folge der Status `charging`/`occupied`; kurze Wechsel unter 2 Minuten
-  werden überbrückt. Plausibel bei 2 Minuten bis 24 Stunden und ohne Abruflücke über 60 Minuten.
+  werden überbrückt. Gezählt werden abgeschlossene Vorgänge ab 2 Minuten ohne Abruflücke über 60 Minuten; eine
+  Höchstdauer gibt es nicht.
 - **Dubletten:** Ladepunkte, die direkt und über Sammelanbieter gemeldet werden, werden über die EVSE-ID
   zusammengeführt; der Betreiber hat Vorrang.
 - **Bundesland/Kreis:** aus den Koordinaten (Punkt-in-Polygon gegen NUTS-3-Grenzen).
@@ -58,9 +64,8 @@ Regeln und Tabellenaufbau stehen in [`db/SCHEMA.md`](db/SCHEMA.md), unter andere
   Betreiber – bereinigt aus den Stammdaten, Sonderfälle in `etl/ref/betreiber_korrektur.csv`.
 - **Ladepunkt-Kategorien:** Normalladepunkt (bis 22 kW), Schnellladepunkt (über 22 bis 149 kW),
   HPC 150–299 kW, HPC 300–349 kW, HPC ab 350 kW.
-- **Preise:** zum Beginn des Ladevorgangs gültiger kWh- und Minutenpreis; Blockiergebühren getrennt, mit Beginn
-  und Bezug (ab Ladebeginn, ab Ladeende oder je Minute ohne Laden) – auch, wenn der Anbieter sie nur im Hinweistext
-  nennt, wie es das AFIR-DATEX-II-Profil der Mobilithek empfiehlt.
+- **Preise:** stehen in `2_silver`, werden aber nicht ausgewertet, weil die Angaben zu uneinheitlich sind. Das
+  Dashboard zeigt nur, für wie viele Ladepunkte Preis, Blockiergebühr und Steuersatz gemeldet werden.
 - **Gesamtstände:** Die regelmäßigen Gesamtstände der dyn-Feeds (Snapshots) korrigieren verpasste Änderungen;
   Ladepunkte, die darin fehlen, gelten ab dann als nicht gemeldet. `dim_abo` bewertet je Angebot, ob die
   Gesamtstände so oft kommen, wie das Profil es verlangt (spätestens alle 6 Stunden).
@@ -77,10 +82,12 @@ etl/gold_dbt/                dbt-Projekt für 3_gold: je Tabelle eine SQL-Datei,
 etl/ref/                     Kreis- und Landesgrenzen (NUTS 2024)
 etl/tests/                   Tests mit synthetischen Daten
 vm/                          Linux-Server: Einrichtung, systemd-Dienst und -Timer, Tagesarchive, Aufräumen,
-                             Dateiliste für den Sync
-scripts/                     Windows: Sync zur Kopie (sync_vm.py), geplante Aufgaben, Passwort hinterlegen,
-                             Spaltenabdeckung in SCHEMA.md (abdeckung_schema.py)
+                             Dateiliste für den Sync, geprüftes Einspielen von neuem Code, Meldung bei Dienstfehlern
+scripts/                     Windows: Sync zur Kopie (sync_vm.py), Dashboard veröffentlichen, Code sichern
+                             (sicherung.py), geplante Aufgaben, Passwort hinterlegen, Spaltenabdeckung in SCHEMA.md
+                             (abdeckung_schema.py)
 serve/                       Abfrage-Datenbank db/mobilithek.duckdb mit Views auf 3_gold und 2_silver (abfrage_db.py)
+validation/                  Gold-Stände vergleichen (vergleich_gold.py), Füllgrad je Spalte (nap-validation.py)
 ```
 
 ## Voraussetzungen
@@ -102,7 +109,7 @@ sudo systemctl start mobilithek-sammler
 
 Der Collector läuft dauerhaft; Parser und Auswertung laufen alle 15 Minuten über einen systemd-Timer.
 Täglich nach Mitternacht (UTC) packt `vm/tagesarchiv.py` jeden abgeschlossenen Tag je Abo in eine tar-Datei unter
-`db/1_bronze/archiv/` (rund 80 Dateien statt 390.000 pro Tag). `vm/rohdaten_aufraeumen.sh` löscht danach lose Pakete
+`db/1_bronze/archiv/` (rund 85 Dateien statt 800.000 pro Tag). `vm/rohdaten_aufraeumen.sh` löscht danach lose Pakete
 nach 3 Tagen (nur mit Archiv) und Archive nach 60 Tagen – Archive aber nur, wenn eine Kopie sie bereits abgeglichen
 hat (Marke `db/1_bronze/_state/laptop_abgleich_ok`, gesetzt von `scripts/sync_vm.py`). Ohne Kopie wird nichts gelöscht.
 
@@ -113,11 +120,22 @@ lose Pakete nur für den laufenden Tag, `2_silver` und `3_gold` als exakter Spie
 vor, löscht der Sync die losen Pakete dieses Tages auf der Kopie. Ziel-Server: Umgebungsvariable `MOBILITHEK_VM` oder
 Datei `config/vm_host.txt` (`benutzer@host`, nicht im Repo).
 
+Der Sync meldet außerdem (Windows-Meldung, `logs/sync.log`), wenn `3_gold` auf dem Server älter als 2 Stunden ist, ein
+Dienst fehlgeschlagen ist oder der Rückstand eines Abos über Stunden wächst.
+
+## Dashboard
+
+Das [Dashboard](https://felixschirrmann.github.io/mobilithek-dashboard/) ist eine statische Seite mit vier Teilen:
+Ladepunkte, Status, Ladevorgänge und Vollständigkeit der Daten. Es liest nur die `dash_`-Tabellen aus `3_gold`.
+`scripts/dashboard_veroeffentlichen.py` prüft, ob der Vormonat vollständig ist, baut die Seite auf der Kopie und
+veröffentlicht sie; bei einem Fehler bleibt der alte Stand online. Die Quellen der Seite liegen nicht in diesem Repository.
+
 ## Bedienung
 
 | Zweck | Befehl |
 |---|---|
 | Tests | `python etl/tests/test_parser.py`, `python -X utf8 etl/tests/test_gold.py --dbt` (ohne `--dbt`: Vorgänger build_gold.py) |
+| Code auf den Server einspielen | `bash vm/abgleich_code.sh` (nur vergleichen), mit `--uebertragen` nach grünen Tests lokal und auf dem Server |
 | Silver neu aufbauen | Parser-Timer anhalten, Archive entpacken (`for f in db/1_bronze/archiv/*/*/*.tar; do tar -xf "$f" -C db/1_bronze/pakete; done`), dann `python etl/transform/parse_stat.py --rebuild`, `python etl/transform/parse_dyn.py --rebuild` |
 | Tagesarchive von Hand packen / Aufräumen probeweise | `python vm/tagesarchiv.py` / `PROBE=1 bash vm/rohdaten_aufraeumen.sh` |
 | Gold neu aufbauen | `python etl/transform/build_gold_dbt.py --gold db/3_gold --rebuild` |

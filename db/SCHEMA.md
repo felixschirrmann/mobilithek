@@ -1,13 +1,13 @@
 # Datenmodell – Mobilithek AFIR-Ladedaten
 
-**Status: v2 freigegeben** · 29.11.2026, 15:45 Uhr · 3_gold ergänzt 30.11.2026 · Betreiber (4.9) ergänzt 30.11.2026 abends · Preisverlauf `fct_preis`, Zugangshinweis (4.7, 4.10) 1.12.2026 · Spalten aller Gold-Tabellen (6.1–6.12) 2.12.2026 · `agg_stunde` (6.14) 6.12.2026
+**Status: v2 freigegeben** · 29.11.2026, 15:45 Uhr · 3_gold ergänzt 30.11.2026 · Betreiber (4.9) ergänzt 30.11.2026 abends · Zugangshinweis (4.10) 1.12.2026 · Spalten aller Gold-Tabellen (Abschnitt 6) 2.12.2026 · `agg_stunde` (6.15) 6.12.2026 · Ladevorgänge ohne Höchstdauer (4.4) 10.12.2026 · Preise in Gold abgeschaltet (4.7), Dashboard B und C je Monat (6.13, 6.14), Datenqualität (6.16) 12.12.2026
 
-Grundlage: Bestandsaufnahme aller bisher gelieferten Rohdaten
+Grundlage: Bestandsaufnahme der Rohdaten vom 29.11.2026 (Abschnitte 2 und 4.1; nicht fortgeschrieben)
 - statisch: 43 Betreiber, Vollbestände mit zusammen 74.076 Standorten, 94.864 Säulen, 202.336 Ladepunkten
 - dynamisch: 38 Betreiber, 7.354 Pakete, rund 528.000 Statusmeldungen (ca. 1 Stunde)
-- noch ohne Daten: evry (dyn/stat), k_u_l_rudnick_stat, parklade (HTTP 404), 17 beantragte Abos
+- damals noch ohne Daten: evry (dyn/stat), k_u_l_rudnick_stat, parklade (HTTP 404), 17 beantragte Abos
 
-Legende: ✅ in echten Daten belegt (Zahl = Angebote, die das Feld füllen / Angebote mit Daten dieser Art; Abschnitt 3: Stand 12.12.2026, 44 Angebote mit Stammdaten, 39 mit dyn-Daten; täglich neu berechnet von `scripts/abdeckung_schema.py`) · ⚠️ Annahme · ❓ Entscheidung offen
+Legende: ✅ in echten Daten belegt (Zahl = Angebote, die das Feld füllen / Angebote mit Daten dieser Art; Abschnitt 3: Stand 17.12.2026, 45 Angebote mit Stammdaten, 40 mit dyn-Daten; täglich neu berechnet von `scripts/abdeckung_schema.py`) · ⚠️ Annahme · ❓ Entscheidung offen
 
 ---
 
@@ -45,6 +45,7 @@ flowchart LR
     st["dim_station"]
     slp["dim_ladepunkt"]
     pr["preise"]
+    gs["gesamtstaende"]
   end
   subgraph I["dbt-Zwischenschritte"]
     iabo(["int_abo"])
@@ -63,9 +64,10 @@ flowchart LR
     map["map_ladepunkt_zuordnung"]
     betr["dim_betreiber"]
     best["agg_bestand_monat"]
+    dash["dash_… (Dashboard)"]
   end
   dyn -- parse_dyn --> ev
-  dyn -- parse_dyn --> pr
+  dyn -- parse_dyn --> pr & gs
   stat -- parse_stat --> sd & st & slp & pr
   polls --> iabo
   cfg --> iabo
@@ -77,12 +79,15 @@ flowchart LR
   ilp --> imon
   ev -- "direkt, je Tag" --> si
   iabo --> abo & si & lv
+  gs --> abo
   ilp --> si & lv & tag & std & glp & map & betr & best
   imon --> best
   lue --> si
   si --> lv & tag & std & glp
   lv --> tag & mon
   tag --> mon
+  glp & tag & std & lv --> dash
+  pr -- nur Datenqualität --> dash
   classDef neben stroke-dasharray: 5 4
   class cfg,ref,iabo,ilp,imon neben
 ```
@@ -90,8 +95,8 @@ flowchart LR
 Kurz: **Bestand und Stammdaten** in Gold kommen aus stat, **Status, Ladevorgänge und Auslastung** aus dyn (mit
 Merkmalen aus stat). **Preise** (Silver `preise`, dyn und stat) wertet Gold seit 12.12.2026 nicht mehr aus (4.7). Fast alles läuft über den realen Ladepunkt (`int_master`,
 `master_id`); nur `fct_status_intervall` (Silver `status_events`) und `fct_abruf_luecke` (Abrufprotokoll) lesen ihre
-Quelle direkt. `dim_ladepunkt` nimmt zusätzlich den aktuellen Status aus `fct_status_intervall` und wird deshalb als
-letztes gebaut. Herkunft je Gold-Tabelle: Abschnitt 6.
+Quelle direkt. `dim_ladepunkt` nimmt zusätzlich den aktuellen Status aus `fct_status_intervall` und wird deshalb nach
+allen anderen Tabellen gebaut; danach folgen nur noch die Dashboard-Tabellen (`dash_`). Herkunft je Gold-Tabelle: Abschnitt 6.
 
 ## 2. Befunde, die das Schema bestimmen
 
@@ -121,18 +126,18 @@ Duplikatschlüssel: (`betreiber`, `point_id`, `last_updated`, `status`)
 
 | Spalte | Typ | Quelle (refillPointStatus …) | |
 |---|---|---|---|
-| publication_time | TIMESTAMPTZ | publicationTime | ✅ 39/39 |
-| operator_bna | VARCHAR | publicationCreator.nationalIdentifier | ✅ 39/39 |
-| site_id, station_id | VARCHAR | …SiteStatus/StationStatus.reference.idG | ✅ 39/39 |
-| point_id | VARCHAR | reference.idG | ✅ 39/39 |
-| status | VARCHAR | status.value (Originalwert) | ✅ 39/39 |
+| publication_time | TIMESTAMPTZ | publicationTime | ✅ 40/40 |
+| operator_bna | VARCHAR | publicationCreator.nationalIdentifier | ✅ 40/40 |
+| site_id, station_id | VARCHAR | …SiteStatus/StationStatus.reference.idG | ✅ 40/40 |
+| point_id | VARCHAR | reference.idG | ✅ 40/40 |
+| status | VARCHAR | status.value (Originalwert) | ✅ 40/40 |
 | status_kategorie | VARCHAR | abgeleitet, siehe 4.1 | |
-| operation_status | VARCHAR | operationStatus.value | ✅ 20/39 |
-| opening_status | VARCHAR | openingStatus.value | ✅ 18/39 |
+| operation_status | VARCHAR | operationStatus.value | ✅ 21/40 |
+| opening_status | VARCHAR | openingStatus.value | ✅ 19/40 |
 | last_updated | TIMESTAMPTZ | lastUpdated (Zeitpunkt der Änderung) | ✅ 36/38 im Rohfeed (29.11.) – fehlt er, gilt publication_time (in Silver daher immer gefüllt) |
-| current_power_kw | DOUBLE | currentChargingPower / 1000 | ✅ 4/39 |
-| remaining_min | DOUBLE | remainingChargingTime | ✅ 2/39 |
-| status_text | VARCHAR | statusDescription | ✅ 2/39 |
+| current_power_kw | DOUBLE | currentChargingPower / 1000 | ✅ 4/40 |
+| remaining_min | DOUBLE | remainingChargingTime | ✅ 2/40 |
+| status_text | VARCHAR | statusDescription | ✅ 2/40 |
 | aus_gesamtstand | BOOLEAN | abgeleitet: Zeile stammt aus einem vollständigen Gesamtstand (Korrektur oder `nicht_gemeldet`, 4.11); leer bei Zeilen vor dem 4.12.2026 | |
 
 ### 3.2 `preise` (dyn und stat) – eine Zeile je Preisbestandteil
@@ -141,23 +146,23 @@ Duplikatschlüssel: (`betreiber`, `point_id`, `rate_id`, `rate_last_updated`, `p
 | Spalte | Typ | Quelle (energyRate / energyRateUpdate …) | |
 |---|---|---|---|
 | quelle | VARCHAR | `stat` oder `dyn` | |
-| point_id | VARCHAR | Ladepunkt (bei Säulen-Tarif: jeder Ladepunkt der Säule) | ✅ stat 40/44 · dyn 14/39 |
-| rate_id | VARCHAR | idG / energyRateReference.idG | ✅ stat 40/44 · dyn 14/39 |
-| rate_last_updated | TIMESTAMPTZ | lastUpdated | ✅ stat 40/44 · dyn 14/39 |
-| rate_name | VARCHAR | rateName | ✅ stat 10/44 · dyn 0/39 |
-| rate_policy | VARCHAR | ratePolicy (z. B. adHoc) | ✅ stat 40/44 · dyn 0/39 |
-| currency | VARCHAR | applicableCurrency | ✅ stat 40/44 · dyn 0/39 |
-| price_type | VARCHAR | priceType: pricePerKWh · pricePerMinute · basePrice · flatRate · other | ✅ stat 40/44 · dyn 14/39 |
-| value | DECIMAL(10,4) | value | ✅ stat 40/44 · dyn 14/39 |
-| tax_included | BOOLEAN | taxIncluded | ✅ stat 38/44 · dyn 14/39 |
-| tax_rate | DECIMAL(5,2) | taxRate | ✅ stat 35/44 · dyn 12/39 |
-| from_minute, to_minute | INTEGER | timeBasedApplicability (z. B. Minutenpreis ab Minute 240) | ✅ stat 26 / 6 von 44 · dyn 8 / 3 von 39 |
-| price_cap | DECIMAL(10,4) | priceCap | ✅ stat 16/44 · dyn 4/39 |
-| valid_from, valid_to | TIMESTAMPTZ | overallPeriod.overallStartTime/EndTime | ✅ stat 23 / 8 von 44 · dyn 3 / 1 von 39 |
-| time_from, time_to | TIME | recurringTimePeriodOfDay | ✅ stat 19/44 · dyn 1/39 |
-| days | VARCHAR | applicableDay, kommagetrennt | ✅ stat 3/44 · dyn 1/39 |
-| payment_means | VARCHAR | payment.paymentMeans, kommagetrennt | ✅ stat 26/44 · dyn 0/39 |
-| price_note | VARCHAR | additionalInformation | ✅ stat 16/44 · dyn 2/39 |
+| point_id | VARCHAR | Ladepunkt (bei Säulen-Tarif: jeder Ladepunkt der Säule) | ✅ stat 41/45 · dyn 14/40 |
+| rate_id | VARCHAR | idG / energyRateReference.idG | ✅ stat 41/45 · dyn 14/40 |
+| rate_last_updated | TIMESTAMPTZ | lastUpdated | ✅ stat 41/45 · dyn 14/40 |
+| rate_name | VARCHAR | rateName | ✅ stat 10/45 · dyn 0/40 |
+| rate_policy | VARCHAR | ratePolicy (z. B. adHoc) | ✅ stat 41/45 · dyn 0/40 |
+| currency | VARCHAR | applicableCurrency | ✅ stat 41/45 · dyn 0/40 |
+| price_type | VARCHAR | priceType: pricePerKWh · pricePerMinute · basePrice · flatRate · other | ✅ stat 41/45 · dyn 14/40 |
+| value | DECIMAL(10,4) | value | ✅ stat 41/45 · dyn 14/40 |
+| tax_included | BOOLEAN | taxIncluded | ✅ stat 39/45 · dyn 14/40 |
+| tax_rate | DECIMAL(5,2) | taxRate | ✅ stat 36/45 · dyn 12/40 |
+| from_minute, to_minute | INTEGER | timeBasedApplicability (z. B. Minutenpreis ab Minute 240) | ✅ stat 26 / 6 von 45 · dyn 8 / 3 von 40 |
+| price_cap | DECIMAL(10,4) | priceCap | ✅ stat 16/45 · dyn 4/40 |
+| valid_from, valid_to | TIMESTAMPTZ | overallPeriod.overallStartTime/EndTime | ✅ stat 23 / 8 von 45 · dyn 3 / 1 von 40 |
+| time_from, time_to | TIME | recurringTimePeriodOfDay | ✅ stat 19/45 · dyn 1/40 |
+| days | VARCHAR | applicableDay, kommagetrennt | ✅ stat 3/45 · dyn 1/40 |
+| payment_means | VARCHAR | payment.paymentMeans, kommagetrennt | ✅ stat 27/45 · dyn 0/40 |
+| price_note | VARCHAR | additionalInformation | ✅ stat 16/45 · dyn 2/40 |
 
 ### 3.3 `dim_standort` (stat) – eine Zeile je Standort und Änderung
 Schlüssel: (`betreiber`, `site_id`, `gueltig_von`)
@@ -165,20 +170,20 @@ Schlüssel: (`betreiber`, `site_id`, `gueltig_von`)
 | Spalte | Typ | Quelle (energyInfrastructureSite …) | |
 |---|---|---|---|
 | gueltig_von, gueltig_bis | TIMESTAMPTZ | publicationTime des Pakets, in dem die Fassung erstmals vorkam / in dem sie geändert wurde oder verschwand (NULL = aktuell) | |
-| site_id | VARCHAR | idG | ✅ 44/44 |
-| site_name | VARCHAR | name | ✅ 40/44 |
-| site_type | VARCHAR | typeOfSite | ✅ 27/44 |
-| brand | VARCHAR | brand | ✅ 15/44 |
-| operator_id | VARCHAR | operator.externalIdentifier (z. B. DE\*EWE) | ✅ 27/44 |
-| operator_name | VARCHAR | operator.name / legalName | ✅ 34/44 |
-| owner_name | VARCHAR | owner.name | ✅ 23/44 |
-| lat, lon | DOUBLE | coordinatesForDisplay oder pointByCoordinates | ✅ 36/44 |
-| street | VARCHAR | addressLine (Straße + Hausnummer) | ✅ 33/44 |
-| postcode, city, country | VARCHAR | address | ✅ 33/44 |
-| nuts | VARCHAR | nutsArea.nutsCode | ✅ 6/44 (+17/44 auf Säulenebene) |
-| opening_hours | VARCHAR | operatingHours: `24/7` oder Kurzform | ✅ 29/44 |
-| accessibility | VARCHAR | accessibility | ✅ 7/44 |
-| last_updated | TIMESTAMPTZ | lastUpdated | ✅ 12/44 |
+| site_id | VARCHAR | idG | ✅ 45/45 |
+| site_name | VARCHAR | name | ✅ 40/45 |
+| site_type | VARCHAR | typeOfSite | ✅ 27/45 |
+| brand | VARCHAR | brand | ✅ 15/45 |
+| operator_id | VARCHAR | operator.externalIdentifier (z. B. DE\*EWE) | ✅ 27/45 |
+| operator_name | VARCHAR | operator.name / legalName | ✅ 34/45 |
+| owner_name | VARCHAR | owner.name | ✅ 23/45 |
+| lat, lon | DOUBLE | coordinatesForDisplay oder pointByCoordinates | ✅ 37/45 |
+| street | VARCHAR | addressLine (Straße + Hausnummer) | ✅ 34/45 |
+| postcode, city, country | VARCHAR | address | ✅ 34/45 |
+| nuts | VARCHAR | nutsArea.nutsCode | ✅ 6/45 (+17/45 auf Säulenebene) |
+| opening_hours | VARCHAR | operatingHours: `24/7` oder Kurzform | ✅ 29/45 |
+| accessibility | VARCHAR | accessibility | ✅ 7/45 |
+| last_updated | TIMESTAMPTZ | lastUpdated | ✅ 12/45 |
 
 ### 3.4 `dim_station` (stat) – eine Zeile je Ladesäule und Änderung
 Schlüssel: (`betreiber`, `station_id`, `gueltig_von`)
@@ -186,14 +191,14 @@ Schlüssel: (`betreiber`, `station_id`, `gueltig_von`)
 | Spalte | Typ | Quelle (energyInfrastructureStation …) | |
 |---|---|---|---|
 | gueltig_von, gueltig_bis, site_id, station_id | | wie oben | ✅ 44/44 |
-| bnetza_id | VARCHAR | externalIdentifier (stationIdBNetzA) | ✅ 7/44 |
-| total_max_kw | DOUBLE | totalMaximumPower / 1000 | ✅ 43/44 |
-| number_of_points | INTEGER | numberOfRefillPoints | ✅ 44/44 |
-| auth_methods | VARCHAR | authenticationAndIdentificationMethods | ✅ 34/44 |
-| parking_spaces | INTEGER | dedicatedParkingSpaces.numberOfSpaces | ✅ 28/44 |
-| roofed, illuminated | BOOLEAN | amenities | ✅ 24/44 |
-| vehicle_categories | VARCHAR | applicableForVehicles (z. B. m1, n1) | ✅ 27/44 |
-| lat, lon, street, postcode, city, nuts | | wie Standort, falls bei der Säule angegeben | ✅ 17–21/44 |
+| bnetza_id | VARCHAR | externalIdentifier (stationIdBNetzA) | ✅ 7/45 |
+| total_max_kw | DOUBLE | totalMaximumPower / 1000 | ✅ 44/45 |
+| number_of_points | INTEGER | numberOfRefillPoints | ✅ 45/45 |
+| auth_methods | VARCHAR | authenticationAndIdentificationMethods | ✅ 35/45 |
+| parking_spaces | INTEGER | dedicatedParkingSpaces.numberOfSpaces | ✅ 28/45 |
+| roofed, illuminated | BOOLEAN | amenities | ✅ 24/45 |
+| vehicle_categories | VARCHAR | applicableForVehicles (z. B. m1, n1) | ✅ 27/45 |
+| lat, lon, street, postcode, city, nuts | | wie Standort, falls bei der Säule angegeben | ✅ 17–22/45 |
 
 ### 3.5 `dim_ladepunkt` (stat) – eine Zeile je Ladepunkt und Änderung
 Schlüssel: (`betreiber`, `point_id`, `gueltig_von`)
@@ -201,17 +206,17 @@ Schlüssel: (`betreiber`, `point_id`, `gueltig_von`)
 | Spalte | Typ | Quelle (refillPoint …) | |
 |---|---|---|---|
 | gueltig_von, gueltig_bis, site_id, station_id, point_id | | | ✅ 44/44 |
-| evse_id | VARCHAR | externalIdentifier (evseId) | ✅ 37/44 |
-| current_type | VARCHAR | ac / dc | ✅ 44/44 |
-| max_power_kw | DOUBLE | max(connector.maxPowerAtSocket) / 1000 | ✅ 43/44 |
-| connectors | VARCHAR | connectorType, kommagetrennt | ✅ 44/44 |
-| number_of_connectors | INTEGER | numberOfConnectors | ✅ 44/44 |
-| voltage, max_current | DOUBLE | connector.voltage / maximumCurrent | ✅ 31/44 |
-| charging_mode | VARCHAR | chargingMode | ✅ 21/44 |
-| usage_type | VARCHAR | usageType | ✅ 26/44 |
-| green_energy | BOOLEAN | electricEnergy.isGreenEnergy | ✅ 26/44 |
-| smart_charging | VARCHAR | smartRechargingServices | ✅ 11/44 |
-| last_updated | TIMESTAMPTZ | lastUpdated | ✅ 13/44 |
+| evse_id | VARCHAR | externalIdentifier (evseId) | ✅ 37/45 |
+| current_type | VARCHAR | ac / dc | ✅ 45/45 |
+| max_power_kw | DOUBLE | max(connector.maxPowerAtSocket) / 1000 | ✅ 44/45 |
+| connectors | VARCHAR | connectorType, kommagetrennt | ✅ 45/45 |
+| number_of_connectors | INTEGER | numberOfConnectors | ✅ 45/45 |
+| voltage, max_current | DOUBLE | connector.voltage / maximumCurrent | ✅ 31/45 |
+| charging_mode | VARCHAR | chargingMode | ✅ 21/45 |
+| usage_type | VARCHAR | usageType | ✅ 26/45 |
+| green_energy | BOOLEAN | electricEnergy.isGreenEnergy | ✅ 26/45 |
+| smart_charging | VARCHAR | smartRechargingServices | ✅ 11/45 |
+| last_updated | TIMESTAMPTZ | lastUpdated | ✅ 13/45 |
 
 ### 3.6 `abrufe` – Abrufprotokoll (aus polls.csv), unverändert ✅
 
@@ -271,7 +276,7 @@ Weitere Angleichungen sind nicht formatkonform: `DE*WAG*EE1069` (Nummer `E1069`)
 
 | Rolle | Reihenfolge | wofür |
 |---|---|---|
-| Stammquelle | gemeldet vor entfernt → Betreiber vor Sammelanbieter → mit dyn-Abo vor ohne → alphabetisch | Stammdaten in `dim_ladepunkt` (Leistung, Ort, Betreiber), Preise |
+| Stammquelle | gemeldet vor entfernt → Betreiber vor Sammelanbieter → mit dyn-Abo vor ohne → alphabetisch | Stammdaten in `dim_ladepunkt` (Leistung, Ort, Betreiber) |
 | Statusquelle | nur Angebote mit dyn-Abo: gemeldet vor entfernt → Betreiber vor Sammelanbieter → alphabetisch | Status, Ladevorgänge, Auslastung; Auswertung ohne Dubletten mit `WHERE ist_statusquelle` |
 
 Die Tabellen `fct_` und `agg_` enthalten weiter alle Angebotszeilen (auch die doppelten Statusmeldungen der
@@ -337,7 +342,7 @@ Grenzen der Regel:
   Reine Ladezeit: `charging_s`.
 - Betreiber, die nur `charging` und nie `occupied` melden, haben dadurch kürzere Dauern als andere.
 - Pausiert ein Auto die Ladung 2 min oder länger, entstehen zwei Vorgänge.
-- Offen: Qwello mit auffällig kurzem Median (~5 min).
+- Offen: Qwello mit auffällig kurzem Median (5 min, auch im Dezember 2026).
 
 ### 4.5 Abostart, Abruflücken, Datenabdeckung ✅
 - **Abostart** je Betreiber = erster Abruf mit Daten (HTTP 200) seines dyn-Abos (`polls*.csv`). Einmal
@@ -353,8 +358,9 @@ Grenzen der Regel:
   bis der Abruf auf „jetzt“ springt; die Pakete dazwischen fehlen endgültig. Vermutlich hält die Mobilithek
   je Abo nur einen begrenzten Vorrat (nicht nachgewiesen). `fct_abruf_luecke` erkennt das nicht, weil jeder
   Abruf gelingt. Betroffen bis 11.12.2026 abends: Tesla, EnBW, Wirelane (Rückstand 8–20 h, Teile fehlen).
-  Seitdem ruft der Sammler solche Abos ohne Minutentakt ab (Dauerabruf, #42); Tesla holt auch so nicht
-  vollständig auf.
+  Seitdem ruft der Sammler solche Abos ohne Minutentakt ab (Dauerabruf, #42). Das reicht nicht immer: Die
+  Überwachung meldete danach weiter wachsende Rückstände, bei EnBW bis 588 min (14.12.), Tesla bis 311 min (17.12.)
+  und Wirelane 68 min (13.12.).
 - **Datenabdeckung** = erfasste Zeit ohne Abruflücken / Länge des Tages (am laufenden Tag: bis zum Stand).
 - Verspätete Pakete (EnBW, Tesla, Wirelane bis 11.12.2026 im Median 8–14 h) lagen nicht an den Betreibern:
   `publicationTime` war beim Abruf schon Stunden alt, der Rückstand entstand beim Abholen (#42) →
@@ -548,12 +554,12 @@ v. a. eround 1.446 → 257 MW (Einheitenfehler), vaylens 422 → 312 MW, eco_mov
 | 5 | Erste Meldung / Abostart | ✅ Statuszeiten ab Abostart; Ladevorgänge mit echtem Beginn + Kennzeichen (4.4, 4.5) |
 | 6 | Offener Vorgang | ✅ wird gespeichert (`laeuft`, `ende` leer), aber nicht gezählt |
 | 7 | Bundesland | ✅ aus Koordinaten (4.8) |
-| 8 | Preise | ✅ Preis zum Beginn, Blockiergebühr getrennt, auch aus dem Hinweistext (4.7) |
+| 8 | Preise | Gold wertet seit 12.12.2026 keine Preise aus; Silver `preise` bleibt (4.7). Bis dahin: Preis zum Beginn, Blockiergebühr getrennt, auch aus dem Hinweistext |
 | 9 | Wo rechnen | ✅ auf der VM im Parser-Dienst; je Lauf die letzten 3 Tage, ältere bleiben stehen |
 | 10 | Ladepunkt-Kategorien | ✅ fünf Leistungsklassen in jeder Tabelle (4.6) |
 | 11 | Betreiber | ✅ `quelle` (Mobilithek-Angebot) getrennt von `betreiber_id`/`betreiber_name` (tatsächlicher Betreiber), in jeder Tabelle; Tabelle `dim_betreiber` als Nachschlagewerk (4.9) |
 | 12 | Tabellennamen 3_gold | ✅ Vorsatz nach Art: `dim_` Stammdaten, `fct_` Ereignisse, `agg_` Verdichtungen, `map_` Verknüpfungen, `dash_` fertig gerechnet fürs Dashboard (Abschnitt 6) |
-| 13 | Preisverlauf | ✅ `fct_preis`: Abschnitt je echter Preisänderung und realem Ladepunkt; `agg_preis_monat` daraus (4.7) |
+| 13 | Preisverlauf | entfallen seit 12.12.2026 (4.7). Bis dahin: `fct_preis` mit einem Abschnitt je echter Preisänderung, `agg_preis_monat` daraus |
 | 14 | Private Ladepunkte | ✅ `zugang_hinweis` aus dem Standortnamen, zum Filtern in jeder Tabelle (4.10) |
 | 15 | `usage_type` | ✅ nicht in 3_gold (nur `electricVehicle` oder leer); bleibt in 2_silver |
 | 16 | Gesamtstände | ✅ erkennen; fehlende Ladepunkte werden `nicht_gemeldet`, Feed-Qualität in `dim_abo` (4.11) |
@@ -568,8 +574,9 @@ Erzeugt vom dbt-Projekt `etl/gold_dbt` (seit 1.12.2026; je Tabelle eine SQL-Date
 Parser-Lauf (alle 15 min). Gebaut und getestet wird in einer eigenen DuckDB-Datei (`db/_dbt/gold.duckdb`); erst wenn
 alle Tests bestehen, werden die Parquet-Dateien geschrieben (je Datei erst `.tmp`, dann umbenannt). Schlägt ein Test
 fehl, bleibt 3_gold unverändert. Die dbt-Doku (Tabellen, Spalten, Abhängigkeiten) liegt als eine HTML-Datei in
-`3_gold/_doku/gold_doku.html` (täglich bzw. nach Änderungen neu). Vorgänger `etl/transform/build_gold.py` (ohne
-`fct_preis`, `zugang_hinweis`, mit `usage_type`) bleibt vorerst als Rückfallweg im Repo.
+`3_gold/_doku/gold_doku.html` (täglich bzw. nach Änderungen neu). Vorgänger `etl/transform/build_gold.py` bleibt
+vorerst als Rückfallweg im Repo, ist aber nicht mehr gleichwertig: ohne `zugang_hinweis`, `agg_stunde` und alle
+`dash_`-Tabellen, dafür noch mit `agg_preis_monat` und `usage_type`.
 Tage = Kalendertage Europe/Berlin. „Stand“ = letzte Abrufzeit in den Silver-Daten. Statusmeldungen mit Zeitstempel nach
 dem Stand (Uhr des Betreibers geht vor, z. B. Volkswagen ~1 s) zählen erst im nächsten Lauf.
 `--rebuild` rechnet alles neu; sonst die letzten 3 Tage (fehlende Tage werden nachgeholt).
@@ -578,7 +585,7 @@ Tabellen je Ladepunkt zusätzlich `master_id` und `ist_statusquelle`. Für Auswe
 `WHERE ist_statusquelle`. Alle Ladepunkt-Tabellen haben außerdem `zugang_hinweis` (4.10). Bis 30.11.2026 hieß `quelle` in 3_gold `betreiber` (Umstellung per `--rebuild`).
 
 Tabellennamen (seit 30.11.2026): **`dim_`** = Stammdaten (wer/was/wo), **`fct_`** = Ereignisse (was passiert ist),
-**`agg_`** = Verdichtungen (zusammengezählt), **`map_`** = Verknüpfungen. Frühere Namen: `abos`, `abruf_luecken`,
+**`agg_`** = Verdichtungen (zusammengezählt), **`map_`** = Verknüpfungen, **`dash_`** = fertig gerechnet fürs Dashboard. Frühere Namen: `abos`, `abruf_luecken`,
 `ladepunkt_master`, `ladepunkt_zuordnung`, `betreiber`, `status_intervalle`, `ladevorgaenge`, `tag_ladepunkt`,
 `monat_ladepunkt`, `bestand_monat`, `preis_monat`.
 Achtung: `dim_ladepunkt` gibt es in beiden Schichten – in 2_silver mit Verlauf je Angebot, in 3_gold ein Eintrag
@@ -596,16 +603,18 @@ je realem Ladepunkt ohne Dubletten.
 | `fct_status_intervall` | **dyn** (`status_events`), Merkmale aus stat | `fct_status_intervall/datum=…/` | je Ladepunkt und Tag: Status, Kategorie, `seit` (echte Meldung), `von`/`bis` (an Mitternacht und Abostart geschnitten), `dauer_s`, `luecke_s`, `offen`, `letztes` |
 | `fct_ladevorgang` | **dyn**, Merkmale aus stat | `fct_ladevorgang/datum=…/` | Beginn, Ende, `dauer_min`, `laeuft`, `beginn_vor_abostart`, `charging_s`/`occupied_s`, `n_ueberbrueckt`, `plausibel`, `grund`; Datum = Tag des Beginns (frühestens Abostart) |
 | `agg_tag_ladepunkt` | **dyn**, Merkmale aus stat | `agg_tag_ladepunkt/datum=…/` | Anzahl (un)plausible Ladevorgänge, mittlere/mediane Dauer, Ladezeit h, `auslastung_pct` (belegt / (frei + belegt)), `ladend_pct`, Ausfall- und unbekannt-Stunden, `abdeckung_pct`, Sekunden je Kategorie, `tag_abgeschlossen` |
-| `agg_stunde` | **dyn**, Merkmale aus stat | `agg_stunde.parquet` | je Tag, Stunde (Ortszeit), Kategorie und Zugangshinweis: Sekunden je Statuskategorie aller Statusquellen (ohne Dubletten), `n_ladepunkte` (6.14) |
+| `agg_stunde` | **dyn**, Merkmale aus stat | `agg_stunde.parquet` | je Tag, Stunde (Ortszeit), Kategorie und Zugangshinweis: Sekunden je Statuskategorie aller Statusquellen (ohne Dubletten), `n_ladepunkte` (6.15) |
 | `agg_monat_ladepunkt` | **dyn**, Merkmale aus stat | `agg_monat_ladepunkt/monat=…/` | wie Tag, je Monat summiert; Dauer-Mittel/Median aus den Ladevorgängen des Monats |
 | `agg_bestand_monat` | **stat** | `agg_bestand_monat.parquet` | je Monat (Stichtag Monatsende bzw. Stand), Quelle, Betreiber (ID + Name), Bundesland, Kategorie: Ladepunkte, AC, DC, Leistung kW, Typ 2 / CCS / CHAdeMO / Schuko, Zu- und Abgänge (erster Monat einer Quelle = Ausgangsbestand, ohne Zugänge), je `zugang_hinweis` |
 | `dash_ladepunkt` | aus `dim_ladepunkt` | `dash_ladepunkt.parquet` | Dashboard A im Langformat: Bestand aktuell und je Monatsende, KPIs (Ladepunkte, Ladestationen, Ladestandorte, Ladeleistung, Ø je Ladepunkt, Ladeleistung stationsbasiert) je Ladepunktart und Aufteilung nach Ladepunktart (6.13) |
 | `dash_ladepunkt_rang` | aus `dim_ladepunkt` | `dash_ladepunkt_rang.parquet` | Dashboard A: Top 10 Betreiber, Datenanbieter und Betreiber je Datenanbieter nach Anzahl bzw. Ladeleistung (6.13) |
 | `dash_ladepunkt_kreis` | aus `dim_ladepunkt` | `dash_ladepunkt_kreis.parquet` | Dashboard A, Karte: Anzahl und Ladeleistung je Kreis, absolut und je 10.000 Einwohner (6.13) |
-| `dash_status` | aus `dim_ladepunkt`, `agg_tag_ladepunkt` | `dash_status.parquet` | Dashboard B im Langformat: Ø Zeit je Status je Ladepunkt-Tag und Ø Ladepunkte in Betrieb, gesamt, je Monat und Tag, 24 h, Tag (6–18 Uhr) oder Nacht (18–6 Uhr) (6.13) |
-| `dash_status_gruppe` | aus `dim_ladepunkt`, `agg_tag_ladepunkt`, `dash_ladepunkt_rang` | `dash_status_gruppe.parquet` | Dashboard B: wie `dash_status` je Bundesland, Kreis und Betreiber, nur Zeitraum Gesamt (6.13) |
-| `dash_status_betreiber` | aus `dim_ladepunkt`, `agg_tag_ladepunkt`, `dash_ladepunkt_rang` | `dash_status_betreiber.parquet` | Dashboard B, Rangliste: Anteil frei, belegt, außer Betrieb, unbekannt je Betreiber, Tageszeit und Ladepunktart, nur Zeitraum Gesamt (6.13) |
-| `dash_status_stunde` | aus `agg_stunde` | `dash_status_stunde.parquet` | Dashboard B, Tagesverlauf: Anteil je Status an der erfassten Statuszeit je Stunde, für alle Tage, Mo–Fr, Sa–So und je Wochentag (6.13) |
+| `dash_status` | aus `dim_ladepunkt`, `agg_tag_ladepunkt` | `dash_status.parquet` | Dashboard B im Langformat: je Monat Ø Zeit je Status je Ladepunkt-Tag und Ø Ladepunkte in Betrieb, 24 h, Tag (6–18 Uhr) oder Nacht (18–6 Uhr) (6.13) |
+| `dash_status_gruppe` | aus `dim_ladepunkt`, `agg_tag_ladepunkt` | `dash_status_gruppe.parquet` | Dashboard B, Karte: wie `dash_status`, je Monat, Bundesland und Kreis (6.13) |
+| `dash_status_stunde` | aus `agg_stunde` | `dash_status_stunde.parquet` | Dashboard B, Tagesverlauf: je Monat Anteil je Status an der erfassten Statuszeit je Stunde, für alle Tage, Mo–Fr, Sa–So und je Wochentag (6.13) |
+| `dash_ladevorgang` | aus `agg_tag_ladepunkt`, `fct_ladevorgang`, `dim_ladepunkt` | `dash_ladevorgang.parquet` | Dashboard C: je Monat und Ladepunktart Anzahl, Anteil, je Ladepunkt und Tag, Dauer (Median, Mittel) und Verteilung nach Klassen (6.14) |
+| `dash_ladevorgang_region` | wie `dash_ladevorgang` | `dash_ladevorgang_region.parquet` | Dashboard C, Karte: dieselben Kennzahlen je Monat für Deutschland, Bundesland und Kreis (6.14) |
+| `dash_ladevorgang_betreiber` | wie `dash_ladevorgang`, dazu `dash_ladepunkt_rang` | `dash_ladevorgang_betreiber.parquet` | Dashboard C: je Monat die Top 10 Betreiber je Ladepunktart (6.14) |
 | `dash_datenqualitaet` | aus `dim_ladepunkt`, `agg_tag_ladepunkt`, Silver `preise` | `dash_datenqualitaet.parquet` | Dashboard D: je Monat und Kachel Anteil der Ladepunkte mit gemeldeter Angabe (6.16) |
 
 Zwischenstände (nicht im Abgleich zum Laptop): `db/_dbt/` – Arbeits-DB `gold.duckdb` (alle Modelle, auch die
@@ -830,11 +839,11 @@ Quelle geliefert wurden; `quelle` ist die Stammquelle. Merkmale (Betreiber, Bund
 
 ### 6.12 `agg_preis_monat` – abgeschaltet seit 12.12.2026 (4.7)
 
-### 6.13 `dash_ladepunkt`, `dash_ladepunkt_rang`, `dash_ladepunkt_kreis`, `dash_status`, `dash_status_gruppe`, `dash_status_betreiber`, `dash_status_stunde` – fertig gerechnet für das Dashboard
+### 6.13 `dash_ladepunkt`, `dash_ladepunkt_rang`, `dash_ladepunkt_kreis`, `dash_status`, `dash_status_gruppe`, `dash_status_stunde` – fertig gerechnet für das Dashboard
 Langformat: jede Kombination der Dashboard-Filter ist eine Zeile mit fertigem `wert`; das Dashboard filtert nur.
 Modelle in `etl/gold_dbt/models/dashboard/`, bei jedem Gold-Lauf neu (Tag `nach_tagesweise`). Ladepunktart: NLP bis
 22 kW, SLP über 22 bis 149 kW, HPC ab 150 kW, `unbekannt` ohne Leistungsangabe (Makro `ladepunktart`). Rechenregeln
-und Anzeige im Dashboard-Ordner (`specs_views.md`, `specs_dashboard.md`, nicht im Repo); Test `tests/dashboard_summen.sql`
+und Anzeige im Dashboard-Ordner (`dashboard/aufbau/specs_views.md`, `specs_dashboard.md`, nicht im Repo); Test `tests/dashboard_summen.sql`
 (Teile ergeben das Ganze).
 
 | Tabelle | Spalten |
@@ -842,10 +851,9 @@ und Anzeige im Dashboard-Ordner (`specs_views.md`, `specs_dashboard.md`, nicht i
 | `dash_ladepunkt` | `datenstand` (`aktuell`, `MM-JJJJ`), `stichtag`, `anzeige` (`KPI`, `nach Ladepunktart`), `ladepunktart` (bei KPI der Filter: `Gesamt`, `NLP`, `SLP`, `HPC`), `kennzahl` (KPI: `Ladepunkte`, `Ladestationen`, `Ladestandorte`, `Ladeleistung`, `Ladeleistung je Ladepunkt`, `Ladeleistung stationsbasiert` (nur absolut, in jeder Ladepunktart der Gesamtwert); sonst `Anzahl`, `Ladeleistung`), `metrik` (`absolut`, `anteilig`), `einheit`, `wert`, `datenstand_sort`, `ladepunktart_sort`, `stand` (Gold-Lauf, Ortszeit) |
 | `dash_ladepunkt_rang` | `datenstand`, `ladepunktart` (Filter), `gruppe` (`Betreiber`, `Datenanbieter`, `Betreiber je Datenanbieter`), `datenanbieter` (nur bei `Betreiber je Datenanbieter`), `name`, `rang` (1–10), `kennzahl`, `metrik`, `einheit`, `wert`, `ladepunktart_sort` |
 | `dash_ladepunkt_kreis` | `datenstand`, `ladepunktart` (Filter), `kreis_id`, `kreis`, `bundesland`, `einwohner`, `einwohner_stichtag`, `kennzahl` (`Anzahl`, `Ladeleistung`), `metrik` (`absolut`, `je 10.000 Einwohner`), `einheit`, `wert` (alle 400 Kreise, ohne Ladepunkt 0), `ladepunktart_sort` |
-| `dash_status` | `zeitraum` (`Gesamt`, `Monat`, `Tag`), `monat` (`MM-JJJJ`, bei Gesamt leer), `datum`, `tageszeit` (`24 h`, `Tag (6–18 Uhr)`, `Nacht (18–6 Uhr)`), `ladepunktart`, `status` (`in Betrieb`, `frei`, `belegt`, `außer Betrieb`, `unbekannt`), `metrik`, `einheit`, `wert`, `monat_abgeschlossen`, `monat_beginn`, `tageszeit_sort`, `ladepunktart_sort`, `status_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
-| `dash_status_gruppe` | `gruppe` (`Bundesland`, `Kreis`, `Betreiber`), `id` (NUTS-Code, bei Betreiber leer), `name`, `bundesland` (bei Bundesland und Kreis), `rang_anzahl`, `rang_leistung` (nur Betreiber, 1–10), `tageszeit`, `ladepunktart`, `status`, `metrik`, `einheit`, `wert`, `bestand` (Ø Ladepunkte je Tag), `ladepunktart_sort`, `tageszeit_sort`, `status_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
-| `dash_status_betreiber` | `betreiber` (alle Betreiber, auch `ohne Angabe`), `tageszeit`, `ladepunktart` (`Gesamt`, `NLP`, `SLP`, `HPC`, `unbekannt`), `bestand` (Ø Ladepunkte je Tag), `frei_pct`, `belegt_pct`, `ausser_pct`, `unbekannt_pct` (Anteil an der Tageszeit, zeitgewichtet), `rang_anzahl`, `rang_leistung` (Top 10 je Ladepunktart wie in A, sonst leer), `ladepunktart_sort`, `tageszeit_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
-| `dash_status_stunde` | `tage` (`alle Tage`, `Mo–Fr`, `Sa–So`, `Montag` … `Sonntag`), `tage_sort`, `stunde` (0–23, Ortszeit), `ladepunktart`, `status` (`frei`, `belegt`, `außer Betrieb`, `unbekannt`), `einheit` (`%`), `wert`, `n_tage`, `ladepunktart_sort`, `status_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
+| `dash_status` | `monat` (`JJJJ-MM`), `laufend`, `tageszeit` (`24 h`, `Tag (6–18 Uhr)`, `Nacht (18–6 Uhr)`), `ladepunktart`, `status` (`in Betrieb`, `frei`, `belegt`, `außer Betrieb`, `unbekannt`), `metrik`, `einheit`, `wert`, `ladepunktart_sort`, `tageszeit_sort`, `status_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
+| `dash_status_gruppe` | `monat`, `laufend`, `gruppe` (`Bundesland`, `Kreis`), `id` (NUTS-Code), `name`, `bundesland`, `tageszeit`, `ladepunktart`, `status`, `metrik`, `einheit`, `wert`, `bestand` (Ø Ladepunkte je Tag), `ladepunktart_sort`, `tageszeit_sort`, `status_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
+| `dash_status_stunde` | `monat`, `laufend`, `tage` (`alle Tage`, `Mo–Fr`, `Sa–So`, `Montag` … `Sonntag`), `tage_sort`, `stunde` (0–23, Ortszeit), `ladepunktart`, `status` (`frei`, `belegt`, `außer Betrieb`, `unbekannt`), `einheit` (`%`), `wert`, `n_tage`, `ladepunktart_sort`, `status_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
 
 - Basis von A ist das Zwischenmodell `int_dash_bestand` (eine Zeile je Datenstand und Ladepunkt, kein Export).
   Ladeleistung und Ladepunktart nach Nennleistung `max_power_kw`; KPI `Ladeleistung stationsbasiert` =
@@ -856,36 +864,39 @@ und Anzeige im Dashboard-Ordner (`specs_views.md`, `specs_dashboard.md`, nicht i
   erzeugen mit `etl/ref/make_einwohner_ref.py`, sobald Eurostat ein neues Jahr für alle Kreise hat). Alle Monatsstände
   rechnen mit demselben Stichtag.
 
-- `dash_status` beginnt am Tag `dashboard_ab` (dbt-Variable, 30.11.2026; der 29.11. ist nur teilweise erfasst) und
-  enthält nur abgeschlossene Tage. Ladepunkte im Bestand ohne Statusdaten zählen als `unbekannt`.
+- **Je Monat** (seit 12.12.2026, #43): Alle `dash_status…`- und `dash_ladevorgang…`-Tabellen haben eine Auswertung je
+  Monat, keinen Zeitraum Gesamt und keine einzelnen Tage. Erster Monat ist Dezember 2026: Die dbt-Variable
+  `dashboard_ab` steht auf dem 30.11.2026, angebrochene erste Monate entfallen. Der laufende Monat reicht bis gestern
+  (`laufend` = true).
+- Basis von B und C ist `int_dash_monat_lp` (Summen je Monat und Ladepunkt, kein Export). Abgeschlossene Monate werden
+  einmal gerechnet; neu gerechnet werden nur der laufende Monat und Monate, deren Tageswerte sich geändert haben. So
+  wächst der Speicherbedarf je Monat statt je Tag.
+- `dash_status` enthält nur abgeschlossene Tage. Ladepunkte im Bestand ohne Statusdaten zählen als `unbekannt`.
 - `in Betrieb` (nur `24 h`): Summe über alle Ladepunkt-Tage von (frei + belegt) / Tageslänge, geteilt durch die
   Anzahl Tage; anteilig geteilt durch den Ø Bestand.
 - Nacht = 0–6 und 18–24 Uhr desselben Kalendertags, gerechnet als ganzer Tag minus 6–18 Uhr (an Tagen mit
   Zeitumstellung 11 bzw. 13 h).
-- `dash_status_gruppe`: Rechnung wie `dash_status` (gemeinsame Basis `int_dash_status_lt`, nicht gespeichert), nur
-  Zeitraum Gesamt. Betreiber einzeln: Top 10 nach Anzahl Ladepunkte und Top 10 nach Ladeleistung
-  (`dash_ladepunkt_rang`, `aktuell`, `Gesamt`), der Rest als `übrige Betreiber`. Region und Betreiber ohne Historie.
-  Ohne Region: `ohne Angabe` (bei `Kreis` je Bundesland eine Zeile). `in Betrieb` absolut teilt durch alle Tage, die
+- `dash_status_gruppe`: Rechnung wie `dash_status` (gemeinsame Basis `int_dash_status_monat`, nicht gespeichert).
+  Region ohne Historie (heutiger Wert). Ohne Region: `ohne Angabe` (bei `Kreis` je Bundesland eine Zeile).
+  `in Betrieb` absolut teilt durch alle Tage des Monats, die
   Summe über eine Gruppe ergibt den Gesamtwert; sonst ergibt das mit `bestand` gewichtete Mittel den Gesamtwert.
-- `dash_status_betreiber`: gleiche Basis und Rechnung wie `dash_status_gruppe`, aber alle Betreiber (nicht nur Top 10),
-  nur Zeitraum Gesamt, je Tageszeit und Ladepunktart (`Gesamt` = alle Arten). Die Mindestgröße der Rangliste
-  (100 Ø Ladepunkte der gewählten Art, höchstens 50 % unbekannte Zeit) wendet die Seite an, nicht das Modell.
-  `rang_anzahl` und `rang_leistung` stammen je Ladepunktart aus `dash_ladepunkt_rang` (`aktuell`, absolut) und
-  ordnen die Top 10 der Grafik „Größte Betreiber“; die Reihenfolge hängt nicht von der Tageszeit ab.
+- Betreiber in B: Die Tabelle `dash_status_betreiber` und die Gruppe Betreiber in `dash_status_gruppe` sind seit
+  12.12.2026 entfernt, weil die Seite sie nicht mehr zeigt.
 - `dash_status_stunde`: dieselben Tage wie `dash_status`, aber nur Statusquellen. `wert` = Sekunden der Kategorie /
   erfasste Sekunden (alle vier Kategorien) in %, über alle Tage der Gruppe zusammengezählt; Ladepunkte ohne
   Statusdaten zählen nicht mit. Feiertage zählen wie ihr Wochentag.
 
 ### 6.14 `dash_ladevorgang`, `dash_ladevorgang_region`, `dash_ladevorgang_betreiber` – Ladevorgänge im Dashboard
-Zeitraum Gesamt über alle abgeschlossenen Tage ab `dashboard_ab`, nur Statusquellen. Zwischenmodelle `int_dash_ladetag`
-(Ladepunkt-Tag mit `n_ladevorgaenge` aus 6.9) und `int_dash_ladevorgang` (plausible Zeilen aus 6.7), kein Export.
-Region, Betreiber und Ladepunktart aus `dim_ladepunkt`, ohne Historie.
+Je Monat über die abgeschlossenen Tage (Monate wie in 6.13), nur Statusquellen. Zwischenmodelle ohne Export:
+`int_dash_monat_lp` (Anzahl je Monat und Ladepunkt aus 6.9) und `int_dash_ladevorgang_monat` (Dauer der plausiblen
+Vorgänge aus 6.7 je Monat, Gebiet bzw. Betreiber und Ladepunktart). Region, Betreiber und Ladepunktart aus
+`dim_ladepunkt`, ohne Historie: bei der Anzahl der heutige Wert, bei der Dauer der Wert bei der letzten Rechnung des Monats.
 
 | Tabelle | Spalten |
 |---|---|
-| `dash_ladevorgang` | `anzeige` (`Wert`, `Verteilung`), `kennzahl` (`Ladevorgänge`, `Ladevorgangsdauer`), `ladepunktart` (`Gesamt`, `NLP`, `SLP`, `HPC`), `masz` (Wert: `Anzahl`, `Anteil`, `je Ladepunkt und Tag` bzw. `Median`, `Mittel` in Minuten; Verteilung: `absolut`, `anteilig`), `klasse`, `klasse_sort` (nur Verteilung), `wert`, `ladepunktart_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
-| `dash_ladevorgang_region` | `ebene` (`Deutschland`, `Bundesland`, `Kreis`), `id` (NUTS-Code, `DE`), `name`, `ladepunktart`, `n_ladevorgaenge`, `lp_tage`, `bestand` (Ø Ladepunkte mit Statusdaten je Tag), `je_lp_tag`, `dauer_median_min`, `dauer_mittel_min`, `ladepunktart_sort` |
-| `dash_ladevorgang_betreiber` | `betreiber`, `ladepunktart`, `rang_anzahl`, `rang_leistung` (Top 10 wie in A), `n_ladevorgaenge`, `lp_tage`, `je_lp_tag`, `dauer_median_min`, `dauer_mittel_min`, `anteil_status_pct` (Ladepunkt-Tage mit Statusdaten / (gemeldete Ladepunkte × Tage)), `ladepunktart_sort` |
+| `dash_ladevorgang` | `monat` (`JJJJ-MM`), `laufend`, `anzeige` (`Wert`, `Verteilung`), `kennzahl` (`Ladevorgänge`, `Ladevorgangsdauer`), `ladepunktart` (`Gesamt`, `NLP`, `SLP`, `HPC`), `masz` (Wert: `Anzahl`, `Anteil`, `je Ladepunkt und Tag` bzw. `Median`, `Mittel` in Minuten; Verteilung: `absolut`, `anteilig`), `klasse`, `klasse_sort` (nur Verteilung), `wert`, `ladepunktart_sort`, `erster_tag`, `letzter_tag`, `stand` (Ortszeit) |
+| `dash_ladevorgang_region` | `monat`, `laufend`, `ebene` (`Deutschland`, `Bundesland`, `Kreis`), `id` (NUTS-Code, `DE`), `name`, `ladepunktart`, `n_ladevorgaenge`, `lp_tage`, `bestand` (Ø Ladepunkte mit Statusdaten je Tag), `je_lp_tag`, `dauer_median_min`, `dauer_mittel_min`, `ladepunktart_sort` |
+| `dash_ladevorgang_betreiber` | `monat`, `laufend`, `betreiber`, `ladepunktart`, `rang_anzahl`, `rang_leistung` (Top 10 wie in A; abgeschlossener Monat: Bestand am Monatsende, laufender Monat: aktuell), `n_ladevorgaenge`, `lp_tage`, `je_lp_tag`, `dauer_median_min`, `dauer_mittel_min`, `anteil_status_pct` (Ladepunkt-Tage mit Statusdaten / (Ladepunkte im Bestand am letzten Tag × Tage)), `ladepunktart_sort` |
 
 - Mediane lassen sich nicht zusammenfassen, deshalb stehen alle Gebietsebenen fertig in der Tabelle. Die Mindestgröße
   der Karte (30 Ladepunkte mit Statusdaten je Tag) wendet die Seite an.
